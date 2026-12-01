@@ -1,5 +1,6 @@
 """Cvelio command line. The Makefile wraps these commands; `make help` lists them."""
 import argparse
+import datetime
 import os
 import random
 import re
@@ -9,9 +10,9 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import __version__, config, enrich, profile, render, report
+from . import __version__, config, enrich, history, profile, render, report
 from .llm import PROVIDERS, LLMError, available, pick_model, pick_provider
-from .tailor import gap_policy, shorten, tailor
+from .tailor import gap_policy, shorten, synthesize_job, tailor
 from .templates import DEFAULT_TEMPLATE, TEMPLATES
 
 
@@ -54,12 +55,66 @@ def ask(question: str, default: str, choices: tuple[str, ...] = ()) -> str:
         say(f"  Please answer one of: {', '.join(c or 'skip' for c in choices)}")
 
 
+def ask_tty(question: str, default: str = "") -> str:
+    """Prompt on the controlling terminal even when stdin is piped (e.g. `pbpaste | make cv`)."""
+    if sys.stdin.isatty():
+        answer = input(f"{question}: ").strip()
+        return answer or default
+    try:
+        with open("/dev/tty", "r", encoding="utf-8") as tty:
+            sys.stderr.write(f"{question}: ")
+            sys.stderr.flush()
+            return tty.readline().strip() or default
+    except OSError:
+        return default
+
+
+def read_pasted_block(prompt: str) -> str:
+    """Read multi-line text from stdin until a standalone `EOF` line (or pipe EOF)."""
+    if sys.stdin.isatty():
+        say(prompt)
+        lines = []
+        for line in sys.stdin:
+            if line.strip() == "EOF":
+                break
+            lines.append(line)
+        return "".join(lines).strip()
+    return sys.stdin.read().strip()
+
+
+def _run_enrich(path: Path, provider, model: str, only: str | None = None, linkedin_url: str = "") -> None:
+    data, profile_text = profile.load(path)
+    contact = data.get("contact") if isinstance(data.get("contact"), dict) else {}
+    url = linkedin_url or next((str(l) for l in contact.get("links") or [] if "linkedin.com/in/" in str(l)), "")
+    sources = {"github": enrich.github}
+    if url:
+        sources["linkedin"] = lambda: enrich.linkedin(url if url.startswith("http") else "https://" + url)
+    if only:
+        sources = {k: v for k, v in sources.items() if k == only}
+        if not sources:
+            raise LLMError("No LinkedIn address. Pass LINKEDIN=https://www.linkedin.com/in/you or add it to your profile's links.")
+    done = 0
+    for name, fetch in sources.items():
+        say(f"Reading {name}...")
+        try:
+            material = fetch()
+            target, found = enrich.digest(name, material, profile_text, path, provider, model)
+        except LLMError as error:
+            say(f"  skipped: {error}")
+            continue
+        done += 1
+        say(f"  {', '.join(f'{len(v)} {k}' for k, v in found.items()) or 'nothing new'} -> {target}")
+    if not done:
+        raise SystemExit("Nothing was gathered.")
+    say("\nReview those files (`make show`): every build reads them alongside your profile.")
+
+
 def cmd_init(args) -> None:
     settings = dict(config.load())
     if sys.stdin.isatty():
         say("A few questions. Press Enter to keep the value in brackets.\n")
     settings["voice"] = ask(
-        "Voice of the summary: 'implied' has no pronouns (\"Engineer with 9 years...\"), 'first' says \"I\"",
+        "Voice of the summary: 'implied' has no pronouns (\"Engineer with 12 years...\"), 'first' says \"I\"",
         settings.get("voice") or "implied", config.VOICES)
     gender = ask("Your grammatical gender, used only where a language needs it (Spanish: Ingeniero/Ingeniera)",
                  settings.get("gender") or "", config.GENDERS)
@@ -82,64 +137,53 @@ def cmd_init(args) -> None:
     target = profile_path(args)
     if target.exists() and not args.force:
         say(f"Profile kept as it is: {target} (pass FORCE=1 to replace it)")
-        return
-    if args.sources:
-        sources = [Path(s).expanduser() for s in args.sources]
-        provider = pick_provider(args.provider)
-        model = pick_model(provider, args.model)
-        say(f"Reading {', '.join(p.name for p in sources)} with {provider.name} ({model})...")
-        content = profile.import_from(sources, provider, model)
     else:
-        content = profile.example()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
-    say(f"Profile written to {target}")
-    say("Review it and add detail: the more facts it holds, the better each resume is aimed."
-        if args.sources else "It holds a fictional example. Replace it with your own career.")
+        if args.sources:
+            sources = [Path(s).expanduser() for s in args.sources]
+            provider = pick_provider(args.provider)
+            model = pick_model(provider, args.model)
+            say(f"Reading {', '.join(p.name for p in sources)} with {provider.name} ({model})...")
+            content = profile.import_from(sources, provider, model)
+        else:
+            pasted = read_pasted_block(
+                "\nPaste your current resume, LinkedIn export, or career notes.\n"
+                "Type EOF on a line of its own and press Enter (or just EOF to create a blank file)."
+            ) if sys.stdin.isatty() else ""
+            if pasted:
+                provider = pick_provider(args.provider)
+                model = pick_model(provider, args.model)
+                say(f"Structuring your career notes with {provider.name} ({model})...")
+                content = profile.import_text(pasted, provider, model)
+            else:
+                content = profile.skeleton()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        say(f"Profile written to {target}")
+
+    if sys.stdin.isatty() and target.exists():
+        has_gh = bool(config.github_token())
+        has_apify = bool(config.secret("APIFY_TOKEN", "apify"))
+        if has_gh or has_apify:
+            run_now = ask("\nEnrich your profile with GitHub/LinkedIn evidence now?", "yes", ("yes", "no"))
+            if run_now == "yes":
+                linkedin_url = ""
+                if has_apify:
+                    linkedin_url = ask("LinkedIn profile URL (optional, Enter to use profile links)", "")
+                provider = pick_provider(args.provider)
+                model = pick_model(provider, args.model)
+                try:
+                    _run_enrich(target, provider, model, linkedin_url=linkedin_url)
+                except (profile.ProfileError, SystemExit, LLMError) as error:
+                    say(f"  enrichment skipped: {error}")
+        else:
+            say("\nTip: sign in with `gh auth login` (or set GITHUB_TOKEN / APIFY_TOKEN) and run `make enrich` to add project evidence.")
 
 
 def cmd_enrich(args) -> None:
     path = profile_path(args)
-    data, profile_text = profile.load(path)
     provider = pick_provider(args.provider)
     model = pick_model(provider, args.model)
-    contact = data.get("contact") if isinstance(data.get("contact"), dict) else {}
-    url = args.linkedin or next((str(l) for l in contact.get("links") or [] if "linkedin.com/in/" in str(l)), "")
-    sources = {"github": enrich.github}
-    if url:
-        sources["linkedin"] = lambda: enrich.linkedin(url if url.startswith("http") else "https://" + url)
-    if args.only:
-        sources = {k: v for k, v in sources.items() if k == args.only}
-        if not sources:
-            raise LLMError("No LinkedIn address. Pass LINKEDIN=https://www.linkedin.com/in/you or add it to your profile's links.")
-    done = 0
-    for name, fetch in sources.items():
-        say(f"Reading {name}...")
-        try:
-            material = fetch()
-            target, found = enrich.digest(name, material, profile_text, path, provider, model)
-        except LLMError as error:
-            say(f"  skipped: {error}")
-            continue
-        done += 1
-        say(f"  {', '.join(f'{len(v)} {k}' for k, v in found.items()) or 'nothing new'} -> {target}")
-    if not done:
-        raise SystemExit("Nothing was gathered.")
-    say("\nReview those files: every build reads them alongside your profile.")
-
-
-def read_job(job: str) -> tuple[str, str]:
-    if job != "-":
-        return Path(job).expanduser().read_text(encoding="utf-8").strip(), Path(job).stem
-    if sys.stdin.isatty():
-        say("Paste the job posting. To finish, type EOF on a line of its own and press Enter.")
-        lines = []
-        for line in sys.stdin:
-            if line.strip() == "EOF":
-                break
-            lines.append(line)
-        return "".join(lines).strip(), "job"
-    return sys.stdin.read().strip(), "job"
+    _run_enrich(path, provider, model, only=args.only, linkedin_url=args.linkedin or "")
 
 
 def plan(args) -> list[tuple]:
@@ -164,16 +208,37 @@ def cmd_build(args) -> None:
     settings = config.load()
     policy = gap_policy(args.fill)
     _, profile_text = profile.load(profile_path(args))
-    job, stem = read_job(args.job)
-    if not job:
-        raise SystemExit("The job posting is empty.")
+    role_input = (args.role or os.getenv("ROLE") or "").strip()
+    market_input = (args.market or os.getenv("MARKET") or "").strip()
+    company_input = (args.company or os.getenv("COMPANY") or "").strip()
     variants = plan(args)
+
+    if role_input:
+        prior = history.match(role_input)
+        year = datetime.date.today().year
+        if prior["matched_count"]:
+            say(f"Building role brief for '{role_input}' ({market_input or 'general'}, {year}) "
+                f"from {prior['matched_count']} saved posting(s)...")
+        else:
+            say(f"No saved postings match '{role_input}'; synthesizing {year} market brief "
+                f"({market_input or 'general'})...")
+        synth_provider, synth_model = variants[0][1], variants[0][2]
+        job = synthesize_job(role_input, market_input, args.lang, synth_provider, synth_model, prior)
+        if not company_input:
+            company_input = ask_tty("Target company folder (Enter for 'general')", "general")
+    else:
+        job = read_pasted_block("Paste the job posting. To finish, type EOF on a line of its own and press Enter.")
+        if not job:
+            raise SystemExit("The job posting is empty.")
+        if not company_input:
+            company_input = ask_tty("Target company name (Enter to infer from posting)")
+
     watermark = args.fill > config.watermark_fill() and not args.force
     voice = settings.get("voice") if settings.get("voice") in config.VOICES else "implied"
 
     say(f"Writing {len(variants)} resume{'s' if len(variants) > 1 else ''} (gap filling: {policy}):")
     for template, provider, model in variants:
-        say(f"  {template.name:<10} {provider.name} ({model})")
+        say(f"  {template.name:<12} {provider.name} ({model})")
 
     def write(variant):
         template, provider, model = variant
@@ -189,56 +254,87 @@ def cmd_build(args) -> None:
     first = next((r for r in results if isinstance(r, dict)), None)
     if first is None:
         raise LLMError("; ".join(f"{v[1].name}: {r}" for v, r in zip(variants, results)))
-    folder = Path(args.out) / slug(f"{first['analysis']['company']} {first['analysis']['role']}", fallback=slug(stem))
+    if not role_input:
+        history.record(first["analysis"], company=company_input or first["analysis"]["company"], market=market_input)
+    company_dir = slug(company_input or first["analysis"]["company"], fallback="general" if role_input else "application")
 
     say()
     for (template, provider, model), result in zip(variants, results):
-        label = f"{template.name}-{provider.name}"
         if not isinstance(result, dict):
             say(f"  {template.name} · {provider.name}: failed ({result})\n")
             continue
         pages = args.pages or template.pages
-        pdf = folder / f"{slug(result['resume']['name'])}-{label}.pdf"
+        name_slug = slug(result["resume"]["name"], fallback="resume")
+        role_slug = slug(result["analysis"]["role"] or role_input, fallback="")
+        filename = f"{name_slug}-{role_slug}.pdf" if role_slug else f"{name_slug}.pdf"
+        pdf = Path(args.out) / company_dir / template.name / filename
         try:
-            built = render.build_pdf(result["resume"], template, pdf, args.paper, pages, watermark)
+            built = render.build_pdf(result["resume"], template, pdf, "letter", pages, watermark)
             for keep in (0.92, 0.8):  # two attempts: models rarely cut enough the first time
                 if built.fits:
                     break
                 say(f"  {template.name}: too long for {pages} clean page{'s' if pages > 1 else ''}; trimming...")
                 result = shorten(result, int(built.room * keep), provider, model)
-                built = render.build_pdf(result["resume"], template, pdf, args.paper, pages, watermark)
+                built = render.build_pdf(result["resume"], template, pdf, "letter", pages, watermark)
         except (LLMError, RuntimeError) as error:
             say(f"  {template.name} · {provider.name}: failed ({error})\n")
             continue
         checks = report.check(result, profile_text)
-        if args.tex:
-            pdf.with_suffix(".tex").write_text(built.source, encoding="utf-8")
-        meta = {"template": template.name, "provider": provider.name, "model": model, "pages": built.pages, "policy": policy}
-        (folder / f"report-{label}.md").write_text(report.markdown(result, checks, meta), encoding="utf-8")
         total = len(checks["covered"]) + len(checks["missing"])
         say(f"  {template.name} · {provider.name} ({model}) · {built.pages} page{'s' if built.pages > 1 else ''}")
-        say(f"    Role        {result['analysis']['role']}" + (f" at {result['analysis']['company']}" if result["analysis"]["company"] else ""))
+        say(f"    Role        {result['analysis']['role']}" + (f" at {company_input or result['analysis']['company']}" if (company_input or result["analysis"]["company"]) else ""))
         say(f"    Must-haves  {checks['strong']} strong, {checks['partial']} partial, {checks['gap']} gap")
         say(f"    Keywords    {len(checks['covered'])}/{total} from the posting")
         if checks["added"]:
-            say(f"    Added       {len(checks['added'])} claim(s) beyond your profile: {', '.join(a['claim'] for a in checks['added'])[:110]}")
+            say(f"    Added       {len(checks['added'])} claim(s) beyond profile: {', '.join(a['claim'] for a in checks['added'])[:110]}")
+        gaps = [c["requirement"] for c in result["coverage"] if c["status"] == "gap"]
+        if gaps:
+            say(f"    Gaps        {', '.join(gaps)[:110]}")
         if built.pages > pages:
             say(f"    Length      {built.pages} pages, target was {pages}")
-        say(f"    Report      {folder / f'report-{label}.md'}")
         print(pdf, flush=True)
         say()
     if watermark:
-        say("These are aspirational drafts: they contain claims your profile does not support, and are\n"
-            "watermarked so they are not sent by mistake. The reports list every added claim.\n")
+        say(f"These are aspirational drafts (FILL > {config.watermark_fill():g}): watermarked so they are not\n"
+            "sent by mistake. Pass FORCE=1 to omit the watermark.\n")
     if len(variants) > 1:
-        source = f"JOB={args.job} " if args.job != "-" else ""
-        say(f"Like one? Build exactly that again: make cv {source}TEMPLATE=<template> PROVIDER=<provider>")
+        comp_flag = f" COMPANY=\"{company_input}\"" if company_input else ""
+        if role_input:
+            mkt_flag = f" MARKET=\"{market_input}\"" if market_input else ""
+            say(f"Like one? Build just that style: make cv ROLE=\"{role_input}\"{mkt_flag}{comp_flag} TEMPLATE=<template> PROVIDER=<provider>")
+        else:
+            say(f"Like one? Build just that style: pbpaste | make cv TEMPLATE=<template> PROVIDER=<provider>{comp_flag}")
+
+
+def cmd_show(args) -> None:
+    path = profile_path(args)
+    ev_dir = enrich.folder(path)
+    cfg = config.path()
+    hist = history.path()
+    files = [("config", cfg), ("profile", path)]
+    if ev_dir.is_dir():
+        files += [(f"evidence/{p.stem}", p) for p in sorted(ev_dir.glob("*.yaml"))]
+    files.append(("history", hist))
+    print("Cvelio source files (fed into resume builds):\n")
+    for label, file in files:
+        if file.is_file():
+            lines = len(file.read_text(encoding="utf-8").splitlines())
+            size = file.stat().st_size
+            extra = f", {len(history.load())} saved postings" if label == "history" else ""
+            print(f"  {label:<20} {file}  ({lines} lines, {size} B{extra})")
+        else:
+            note = "none yet (populated as you run make cv)" if label == "history" else "missing"
+            print(f"  {label:<20} {file}  ({note})")
+    if args.full:
+        _, combined = profile.load(path)
+        print("\n--- Combined profile + evidence sent to models ---\n")
+        print(combined)
 
 
 def cmd_templates(_args) -> None:
     for t in TEMPLATES.values():
         default = "  (default)" if t.name == DEFAULT_TEMPLATE else ""
-        print(f"{t.name:<10} {t.audience}. {t.pages} page{'s' if t.pages > 1 else ''}.{default}")
+        print(f"{t.name:<12} {t.audience}. {t.pages} page{'s' if t.pages > 1 else ''}.{default}")
 
 
 def cmd_doctor(args) -> None:
@@ -292,9 +388,9 @@ def parser() -> argparse.ArgumentParser:
     main.add_argument("--version", action="version", version=f"cvelio {__version__}")
     sub = main.add_subparsers(dest="command", required=True, metavar="command")
 
-    p = sub.add_parser("init", parents=[common], help="set your preferences and create your profile",
-                       description="Ask a few preference questions, then create your profile if you have none. "
-                                   "With files (a resume PDF, a LinkedIn export, notes), a model converts them.")
+    p = sub.add_parser("init", parents=[common], help="set your preferences, create your profile, and optionally enrich",
+                       description="Ask preference questions, create your profile from files or pasted notes, "
+                                   "and optionally gather GitHub/LinkedIn evidence.")
     p.add_argument("sources", nargs="*", metavar="FILE", help="existing resume or notes to import (pdf, txt, md)")
     p.add_argument("--force", action="store_true", help="replace an existing profile")
     p.set_defaults(run=cmd_init)
@@ -306,21 +402,24 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--only", choices=["github", "linkedin"], help="read just one source")
     p.set_defaults(run=cmd_enrich)
 
-    p = sub.add_parser("build", parents=[common], help="write resumes for one job posting",
-                       description="Write PDF resumes aimed at one job posting, each with a fit report. With no "
-                                   "template or provider named, writes one per template, each by a random provider.")
-    p.add_argument("job", metavar="JOB", nargs="?", default="-", help="text file with the job posting (default: read stdin)")
+    p = sub.add_parser("build", parents=[common], help="write resumes from stdin, clipboard, or a role title",
+                       description="Write PDF resumes aimed at one job posting (stdin) or a generic role title (--role).")
+    p.add_argument("-c", "--company", help="target company name for the output folder")
+    p.add_argument("--role", help="target role title when no posting is pasted (e.g. 'Backend Developer')")
+    p.add_argument("--market", help="target market, location, or work mode for --role (e.g. 'LATAM hybrid', 'US Remote')")
     p.add_argument("-t", "--template", choices=list(TEMPLATES), help="build only this style (see: cvelio templates)")
     p.add_argument("--fill", type=fill_level, default=0.5, metavar="0..1",
-                   help="how freely to fill gaps: 0 adds nothing, 0.5 lists closely related technologies as "
-                        "'Familiar with', 1 drafts an aspirational resume, watermarked above watermark_fill (default 0.55, configurable)")
-    p.add_argument("--force", action="store_true", help="above watermark_fill: leave the watermark off")
+                   help="how freely to fill gaps: 0 adds nothing, up to 0.8 lists closely related technologies as "
+                        "'Familiar with', above 0.8 (80%% Pareto threshold) drafts an aspirational resume with watermark")
+    p.add_argument("--force", action="store_true", help="above watermark_fill: omit the watermark")
     p.add_argument("--lang", default="English", help="language of the resume (default: English)")
     p.add_argument("--pages", type=int, choices=[1, 2], help="target length (default: the template's)")
-    p.add_argument("--paper", choices=["letter", "a4"], default="letter", help="paper size (default: letter)")
     p.add_argument("-o", "--out", default="output", help="output folder (default: ./output)")
-    p.add_argument("--tex", action="store_true", help="also keep the LaTeX source next to each PDF")
     p.set_defaults(run=cmd_build)
+
+    p = sub.add_parser("show", parents=[common], help="show the raw profile and evidence file locations")
+    p.add_argument("--full", action="store_true", help="also print the combined profile + evidence text")
+    p.set_defaults(run=cmd_show)
 
     p = sub.add_parser("templates", help="list the available styles")
     p.set_defaults(run=cmd_templates)

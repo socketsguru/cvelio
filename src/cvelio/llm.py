@@ -26,7 +26,7 @@ class Provider:
 PROVIDERS = {
     p.name: p
     for p in (
-        Provider("anthropic", "ANTHROPIC_API_KEY", "claude-opus-5-5", "https://api.anthropic.com/v1", "ANTHROPIC_BASE_URL"),
+        Provider("anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-5-5", "https://api.anthropic.com/v1", "ANTHROPIC_BASE_URL"),
         Provider("gemini", "GEMINI_API_KEY", "gemini-3.8-flash", "https://generativelanguage.googleapis.com/v1beta/models", "GEMINI_BASE_URL"),
         Provider("openrouter", "OPENROUTER_API_KEY", "openrouter/free", "https://openrouter.ai/api/v1", "OPENROUTER_BASE_URL"),
         # Any OpenAI-compatible endpoint, including local ones such as Ollama.

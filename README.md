@@ -1,142 +1,127 @@
 # Cvelio
 
-Cvelio writes a resume aimed at one job posting. You keep a single profile with everything true about your career; for each posting, a language model picks and reframes the facts that matter for that job, and LaTeX typesets the PDF in Latin Modern, the classic LaTeX typeface.
+Cvelio writes a resume aimed at one job posting. You keep a single career profile in `~/.config/cvelio/profile.yaml`; for each posting, a language model selects and reframes the facts that matter for that role, and LaTeX typesets a clean PDF in Latin Modern.
 
-## Install
+## Requirements
 
-You need [uv](https://docs.astral.sh/uv/), GNU Make and [Tectonic](https://tectonic-typesetting.github.io) (the LaTeX engine; on macOS, `brew install tectonic`).
+You need [uv](https://docs.astral.sh/uv/), GNU Make, and [Tectonic](https://tectonic-typesetting.github.io) (on macOS, `brew install tectonic`).
 
-```sh
-git clone https://github.com/socketsguru/cvelio && cd cvelio
-make help
-```
+Set at least one LLM API key (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY`) in your environment, in a local `.env` file, or in AWS Parameter Store during `make init`.
 
-Cvelio needs one API key: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` or `OPENAI_API_KEY`. It looks in the environment, then in a `.env` file in the project folder (see [.env.example](.env.example)), then in AWS Parameter Store if you set that up during `make init`.
+## Commands
 
-## Use
+| Command | What it does |
+| --- | --- |
+| `make init` | Configures preferences, builds your profile from docs or pasted notes, and optionally runs GitHub/LinkedIn enrichment |
+| `make enrich` | Refreshes evidence from your GitHub repositories (personal + organizations) and LinkedIn |
+| `pbpaste \| make cv` | Builds tailored PDF resumes from your clipboard |
+| `make cv` | Lets you paste a job posting directly in the terminal (end with `EOF`) |
+| `make cv ROLE="..."` | Builds for a generic role title when no posting exists (uses saved posting history + market context) |
+| `make show` | Lists the exact paths of your raw profile, evidence, and saved posting history (`FULL=1` prints profile + evidence) |
+| `make doctor` | Checks Tectonic, your profile, evidence, and API keys |
+| `make clean` | Deletes `output/`, caches, and `.venv`; keeps `~/.config/cvelio/` intact |
 
-| Command | What it does | When |
-| --- | --- | --- |
-| `make init` | Asks your preferences and creates your profile | Once |
-| `make enrich` | Adds evidence from your GitHub and LinkedIn | Now and then |
-| `make cv JOB=posting.txt` | Writes resumes and fit reports for one posting | Every application |
-| `make doctor` | Checks LaTeX, your profile and your keys | When something fails |
-| `make clean` | Deletes generated files; keeps your profile | Whenever |
-
-`make help` lists every command and option.
-
-### 1. Set up
+### 1. Set up your profile
 
 ```sh
-make init FROM="resume.pdf notes.txt"   # a model converts your existing documents
-make init                               # or start from a commented example
+make init FROM="resume.pdf notes.txt"   # convert existing documents into your profile
+make init                               # or paste career notes interactively (end with EOF)
 ```
 
-`make init` asks three things. Press Enter to keep the value shown.
+`make init` walks you through:
 
-- **Voice.** `implied` writes without pronouns ("Backend engineer with nine years in payments. Built..."), the usual convention for resumes. `first` writes the summary with "I"; bullets keep the implied subject either way.
-- **Grammatical gender.** Used only where a language needs agreement, such as "Ingeniero" or "Ingeniera" in Spanish. Cvelio never guesses it from your name.
-- **Where your API keys live.** Skip this if you use environment variables or `.env`. If you keep keys in AWS Parameter Store, give the path (for example `/myteam/keys/`); Cvelio then reads `<path>/anthropic`, `<path>/gemini`, `<path>/openrouter`, `<path>/openai` and `<path>/apify` with your own AWS session.
+- **Voice:** `implied` writes without pronouns ("Software engineer with 12+ years..."), while `first` writes the summary with "I".
+- **Grammatical gender:** used only where a language requires agreement (such as "Ingeniero" or "Ingeniera" in Spanish).
+- **API key storage:** skip if using environment variables or `.env`, or point Cvelio at an AWS Parameter Store prefix (e.g. `/myteam/keys/`) to read `<prefix>/anthropic`, `<prefix>/gemini`, `<prefix>/openrouter`, and `<prefix>/apify`.
+- **Profile & enrichment:** builds `~/.config/cvelio/profile.yaml` and offers to pull evidence from GitHub and LinkedIn right away.
 
-Your answers go to `~/.config/cvelio/config.yaml` and your profile to `~/.config/cvelio/profile.yaml`, both outside the repository. Open the profile and add detail. It should hold more than fits on a resume: every project, number and technology you might want to mention. [The example](src/cvelio/profile.example.yaml) shows the format.
-
-### 2. Add evidence from GitHub and LinkedIn (optional)
+### 2. Refresh evidence from GitHub and LinkedIn
 
 ```sh
 make enrich
 ```
 
-This reads two sources and saves what they show about you in `~/.config/cvelio/evidence/`:
+Cvelio writes evidence files under `~/.config/cvelio/evidence/` without modifying your main `profile.yaml`:
 
-- **GitHub**: the description, languages, topics and README of each repository your token can see, public and private, yours and your organisations'. It never reads source code. The token comes from `GITHUB_TOKEN`, the `gh` CLI or git's credential helper.
-- **LinkedIn**: your profile and recent posts, fetched through [Apify](https://apify.com) (needs `APIFY_TOKEN`; Apify charges a few cents per run). The address comes from your profile's links or `LINKEDIN=...`.
+- **GitHub:** reads descriptions, languages, topics, and READMEs (never source code) across your personal repositories and organizations you belong to, including archived repositories. Uses `GITHUB_TOKEN`, the `gh` CLI, or git's credential helper.
+- **LinkedIn:** fetches your profile and recent posts via [Apify](https://apify.com) (requires `APIFY_TOKEN` and a LinkedIn URL in your profile's `links` or `LINKEDIN=...`).
 
-The material is sent to your model provider to be summarised. Your profile is not modified: evidence is kept in separate files that every build reads alongside it. Review them and delete anything wrong or anything you would not put on a resume. Private repositories are described in general terms and never named in a resume.
+Use `make show` anytime to see the exact file paths feeding your builds and inspect or edit them with `less` or `cat`.
 
-### 3. Write resumes for a posting
+### 3. Build resumes for a posting (or a generic role)
 
 ```sh
-make cv JOB=posting.txt
 pbpaste | make cv
+pbpaste | make cv COMPANY=Stripe TEMPLATE=engineering PROVIDER=gemini
 ```
 
-With no template or provider named, Cvelio writes three resumes, one per template, each by a provider drawn at random from those you have keys for. Compare them, then build the combination you prefer:
+Or run `make cv`, paste the job description, and type `EOF` on its own line to finish. Every real posting analyzed is also saved to `~/.config/cvelio/history.jsonl` (outside `output/`, so `make clean` keeps it).
+
+When an employer only gives a title without listing technologies, pass `ROLE=` (and optionally `MARKET=`):
 
 ```sh
-make cv JOB=posting.txt TEMPLATE=startup PROVIDER=gemini
+make cv ROLE="Senior Backend Developer" MARKET="LATAM hybrid"
+make cv ROLE="Senior Data Analyst" MARKET="US Remote" COMPANY=General
+make cv ROLE="Quality Assurance Engineer" MARKET="Mexico City onsite" LANGUAGE=Spanish
 ```
 
-Each resume lands in `output/<company-role>/` with a report that lists every requirement of the posting with the evidence found for it, the requirements you have no evidence for, anything added beyond your profile, and any term to double-check before sending.
+In `ROLE=` mode, Cvelio aggregates recurring technologies and requirements from matching past postings in `history.jsonl` (if any exist) and uses the model to complete a realistic brief for the current year, market, and language before tailoring your profile.
 
-Every template allows two pages; pass `PAGES=1` if you want one. Only when the text runs past the target does Cvelio step in: it first tightens type size and margins, then asks the model to cut the content least relevant to the posting.
+When `TEMPLATE` and `PROVIDER` are omitted, Cvelio builds all three templates (`corporate`, `engineering`, `academic`), each drafted by a provider drawn at random from those with keys configured. Output PDFs are saved cleanly with no `.tex` or `.md` clutter at:
+
+```text
+output/<company>/<template>/<your-name>-<role>.pdf
+```
+
+If `COMPANY=` is not passed, Cvelio prompts for the company name on the terminal (or infers it from the posting if run non-interactively).
 
 | Option | Meaning | Default |
 | --- | --- | --- |
-| `TEMPLATE` | `corporate`, `startup` or `academic` | all three |
-| `PROVIDER`, `MODEL` | Which model writes it | random per template |
-| `FILL` | How freely to fill gaps, from 0 to 1 (see below) | `0.5` |
-| `CV_LANG` | Language of the resume, for example `Spanish` | `English` |
-| `PAGES` | Target length, `1` or `2` | the template's |
-| `PAPER` | `letter` or `a4` | `letter` |
-| `OUT` | Output folder | `./output` |
-| `TEX=1` | Also keep the LaTeX source | off |
-| `PROFILE` | Use another profile file | `~/.config/cvelio/profile.yaml` |
+| `COMPANY` | Target company folder name | prompted / inferred |
+| `ROLE` | Role title when building without a job posting | none (reads stdin) |
+| `MARKET` | Market, region, or work mode for `ROLE=` (e.g. `"LATAM hybrid"`, `"US Remote"`) | `Global / Remote` |
+| `TEMPLATE` | `corporate`, `engineering`, or `academic` | all three |
+| `PROVIDER`, `MODEL` | Model provider and model override | random per template |
+| `FILL` | Gap-filling policy from `0` to `1` (see below) | `0.5` |
+| `FORCE=1` | Omit the watermark even when `FILL > 0.8` (80%) | off |
+| `LANGUAGE` | Language of the resume (e.g. `Spanish`) | `English` |
+| `PAGES` | Target length (`1` or `2`) | template default |
+| `OUT` | Output root folder | `./output` |
+| `PROFILE` | Alternate profile YAML path | `~/.config/cvelio/profile.yaml` |
 
-### Filling gaps
-
-A posting usually asks for something your profile does not mention. `FILL` sets what Cvelio may do about it.
+### Filling gaps & watermark (`FORCE=1`)
 
 | `FILL` | Policy | What it does |
 | --- | --- | --- |
-| `0` | strict | Adds nothing. Missing requirements are left out and reported as gaps. |
-| `0.5` | adjacent | May list up to five technologies that are close siblings of ones you use (you use React and Vue; the posting asks for Angular) in a separate "Familiar with" skills group. They never appear in the summary or in experience bullets. |
-| `1` | aspirational | Drafts what a winning profile for this job would look like, adding missing skills to the text. Above `0.55` (configurable as `watermark_fill` in `config.yaml`) the PDF is watermarked because it holds unverified claims. Use it to see what to learn or what to add to your profile. |
+| `0` | strict | Adds nothing outside your profile and evidence. |
+| `0.5` | adjacent | May list up to 5 close sibling technologies under a separate "Familiar with" group. |
+| `1` | aspirational | Drafts a full aspirational resume adding missing skills to summary and bullets. |
 
-At every level, employers, job titles, dates, degrees, certifications and numbers come only from your profile, and the report lists each added claim with its basis.
+Whenever `FILL` exceeds **`0.8` (80% Pareto threshold**, configurable via `watermark_fill` in `~/.config/cvelio/config.yaml`), generated PDFs carry a `DRAFT / UNVERIFIED CLAIMS` watermark so unverified drafts are not sent by accident. Pass **`FORCE=1`** (`pbpaste | make cv FILL=1 FORCE=1`) to remove the watermark after reviewing the terminal summary. Employers, job titles, dates, degrees, certifications, and numbers always come strictly from your profile.
 
 ## Templates
 
-A template sets the look of the page and also the tone, section order and length of the writing. All three use Latin Modern.
-
-| Template | For | Look | Writing |
-| --- | --- | --- | --- |
-| `corporate` | Large enterprises, banks, consultancies, government | Serif, black, ruled headings, up to 2 pages | Formal; scale, compliance, process, work across teams |
-| `startup` | Startups and product companies | Sans serif, one accent colour, up to 2 pages | Direct; ownership, things shipped, product impact |
-| `academic` | Universities, research labs, graduate programmes | Serif, small caps, up to 2 pages | Sober; education first, methods, publications, teaching |
+| Template | Best for | Look & writing |
+| --- | --- | --- |
+| `corporate` | Enterprises, banks, consultancies, government | Latin Modern serif, black ink, ruled uppercase headings; formal tone emphasizing scale, compliance, and cross-team delivery |
+| `engineering` | Tech companies, AI labs, product engineering teams | Latin Modern high-signal layout, slate rules; direct tone emphasizing systems architecture, metrics, ownership, and projects |
+| `academic` | Universities, research labs, graduate programmes | Latin Modern serif, small caps, burgundy rules; education first, methods, research, and publications |
 
 ## Models
 
 | Provider | Key | Default model |
 | --- | --- | --- |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-3.8-flash` |
 | `openrouter` | `OPENROUTER_API_KEY` | `openrouter/free` |
-| `openai` | `OPENAI_API_KEY` | none; pass `MODEL=` |
 
-To change a provider's model for good, set `<PROVIDER>_MODEL` (for example `OPENROUTER_MODEL=openai/gpt-6-luna`) in the environment, in `.env`, or under `env:` in `config.yaml`. `MODEL=` on the command line overrides it for one build.
-
-The `openai` provider works with any OpenAI-compatible endpoint. Set `OPENAI_BASE_URL` to use a local model, for example `http://localhost:11434/v1` for Ollama; in that case your profile never leaves your machine. Each provider's endpoint can be changed with `<PROVIDER>_BASE_URL`, in the environment or under `env:` in `config.yaml`.
-
-With a hosted provider, each build sends your profile, your evidence files and the posting to that provider. Smaller and free models follow the writing rules less closely than large ones; read their reports with more care.
-
-## How well does it aim?
-
-`make eval` tailors one profile to the five postings in [examples/jobs](examples/jobs) (DevOps, frontend, data analyst, backend, tech lead) and checks each resume against every posting's keywords. A resume that is aimed scores higher on its own posting than on the others.
-
-```sh
-make eval                                         # fictional example profile
-make eval PROFILE=~/.config/cvelio/profile.yaml   # your own
-```
-
-One run with the example profile, `claude-opus-5-5` and strict gap filling: resumes contained 57% of their own posting's keywords and 36% of the other postings', and shared about 10% of their bullets word for word. Results vary from run to run and depend on what the profile contains.
+To persist a custom model per provider, set `<PROVIDER>_MODEL` (e.g. `OPENROUTER_MODEL=...`) in your environment, `.env`, or under `env:` in `~/.config/cvelio/config.yaml`.
 
 ## Develop
 
 ```sh
 make test
 ```
-
-The Makefile wraps a Python command line (`uv run cvelio --help`). The code is in `src/cvelio`: `tailor.py` holds the prompt and gap policies, `report.py` the checks that involve no model, `render.py` the LaTeX output, `enrich.py` the GitHub and LinkedIn readers, `config.py` settings and secrets, and `templates/` one `.tex` file per style plus its writing brief. To add a template, add a `.tex` file that defines the same six macros and an entry in `templates/__init__.py`.
 
 ## License
 

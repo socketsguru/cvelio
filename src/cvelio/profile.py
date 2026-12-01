@@ -1,6 +1,6 @@
 """The profile: one YAML file holding everything true about you, more than any one resume uses."""
+import datetime
 import os
-from importlib import resources
 from pathlib import Path
 
 import yaml
@@ -19,8 +19,26 @@ def default_path() -> Path:
     return config.home() / "profile.yaml"
 
 
-def example() -> str:
-    return resources.files(__package__).joinpath("profile.example.yaml").read_text(encoding="utf-8")
+def skeleton() -> str:
+    return (
+        f"# Cvelio master profile created on {datetime.date.today()}.\n"
+        "# Source of truth for your career (`make enrich` reads evidence/*.yaml separately and never edits this file).\n"
+        "# Edit directly, or regenerate from a resume/LinkedIn PDF with `make init FROM=Profile.pdf FORCE=1`.\n\n"
+        "name: \"\"\n"
+        "headline: \"\"\n"
+        "contact:\n"
+        "  email: \"\"\n"
+        "  location: \"\"\n"
+        "  links: []\n"
+        "summary: \"\"\n"
+        "experience: []\n"
+        "projects: []\n"
+        "education: []\n"
+        "certifications: []\n"
+        "skills: {}\n"
+        "languages: []\n"
+        "notes: []\n"
+    )
 
 
 def load(path: Path) -> tuple[dict, str]:
@@ -79,12 +97,24 @@ Return one JSON object shaped like this (omit keys you have nothing for):
 presented (for example that a credential has expired), copied from the documents."""
 
 
+def import_documents(documents: str, provider: Provider, model: str) -> str:
+    data = complete_json(IMPORT_SYSTEM, documents, provider, model)
+    if not str(data.get("name") or "").strip():
+        raise ProfileError("The model could not find a name in those documents.")
+    header = (
+        f"# Cvelio master profile generated on {datetime.date.today()}.\n"
+        "# Source of truth for your career (`make enrich` reads evidence/*.yaml separately and never edits this file).\n"
+        "# Edit directly, or regenerate from a resume/LinkedIn PDF with `make init FROM=Profile.pdf FORCE=1`.\n"
+    )
+    return header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
+
+
 def import_from(paths: list[Path], provider: Provider, model: str) -> str:
     documents = "\n\n".join(
         f"<DOCUMENT {i}: {p.name}>\n{read_source(p)}\n</DOCUMENT {i}>" for i, p in enumerate(paths, 1)
     )
-    data = complete_json(IMPORT_SYSTEM, documents, provider, model)
-    if not str(data.get("name") or "").strip():
-        raise ProfileError("The model could not find a name in those documents.")
-    header = "# Your Cvelio profile. Edit freely: add every fact you might ever want on a resume.\n"
-    return header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
+    return import_documents(documents, provider, model)
+
+
+def import_text(text: str, provider: Provider, model: str) -> str:
+    return import_documents(f"<DOCUMENT 1: pasted-career-notes>\n{text}\n</DOCUMENT 1>", provider, model)

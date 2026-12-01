@@ -1,4 +1,6 @@
 """Ask the model for a resume aimed at one job posting, and validate what comes back."""
+import datetime
+
 from .llm import LLMError, Provider, complete_json
 from .templates import Template
 
@@ -62,8 +64,15 @@ Aiming the resume at the job
   (profile: "GitLab pipelines deploying through ArgoCD"; posting: "CI/CD" -> say CI/CD).
   The same goes for spelling variants of one thing: write it the way the posting does
   (RESTful -> REST, Golang -> Go, SOC2 -> SOC 2, Tailwind -> Tailwind CSS).
-- Skills: grouped under short labels, most relevant group and most relevant items first.
-  Only skills found in the profile. Leave out skills that are irrelevant to this job.
+- Skills: group under clear, concrete, industry-standard category labels (for example
+  "Languages", "Backend & APIs", "Databases & Caching", "Cloud & Infrastructure",
+  "CI/CD & Observability", "AI & LLM Engineering", "Security & Compliance"), most relevant
+  group and most relevant items first. Never invent vague two-concept mashup labels like
+  "Cloud and delivery", "Integrations and data", or "Languages and web". Only skills found
+  in the profile or evidence. Leave out skills that are irrelevant to this job.
+- Projects: when including personal, open-source, or independent projects from the profile or
+  evidence, name the section "Projects" or "Independent Projects" (translated to the resume's
+  language), never "Selected Project".
 - If the profile has no evidence for a requirement, the GAP POLICY in STYLE decides what you
   may do. Where it does not explicitly allow an addition, leave the requirement out and mark
   it as a gap. A resume that answers most of the posting is the goal; one that mirrors every
@@ -75,8 +84,9 @@ Facts
 - Beyond what the GAP POLICY allows, never add a technology that is not in the profile, and
   never attach a technology to a role unless the profile ties it to that role.
 - Follow any presentation notes in the profile (for example on expired credentials).
-- Evidence marked private (for example a private repository) may be described in general
-  terms, but never name it or link to it.
+- Evidence marked private (for example a private repository) may be named by its project
+  name when it comes from the candidate's reviewed profile or evidence, and described
+  clearly without inventing or linking private repository URLs.
 
 Writing
 - Each bullet starts with a past-tense verb, runs one or two lines, and says what was built
@@ -124,7 +134,66 @@ def gap_policy(fill: float) -> str:
     """Map the 0 to 1 gap-filling dial onto one of three explicit policies."""
     if not 0 <= fill <= 1:
         raise LLMError("The gap-filling level must be between 0 and 1.")
-    return "strict" if fill < 0.25 else "adjacent" if fill < 0.75 else "free"
+    return "strict" if fill < 0.25 else "adjacent" if fill <= 0.8 else "free"
+
+
+SYNTHESIZE_JOB = """You write a realistic, concise target job specification when a candidate wants a resume
+aimed at a generic role title rather than a specific company posting.
+Anchor expectations to the given year, market/location/work mode, seniority, and language.
+When PAST_APPLICATIONS_EVIDENCE is provided, prioritize the technologies and requirements
+that recur across those real postings, balancing them with current industry expectations
+for the role. Do not invent an employer name.
+
+Return one JSON object:
+{"role": str,
+ "summary": 2-sentence overview of the role scope in that market,
+ "must_have": [6 to 8 core requirements and technologies],
+ "nice_to_have": [3 to 5 secondary requirements],
+ "keywords": [12 to 18 concrete technologies, tools, and domain terms]}"""
+
+
+def format_synthesized_job(data: dict, fallback_role: str, market: str = "") -> str:
+    title = _text(data.get("role")) or fallback_role
+    header = f"{title} ({market})" if market else title
+    lines = [header, ""]
+    summary = _text(data.get("summary"))
+    if summary:
+        lines += [summary, ""]
+    must = _texts(data.get("must_have"))
+    if must:
+        lines += ["What we are looking for"] + [f"- {item}" for item in must] + [""]
+    nice = _texts(data.get("nice_to_have"))
+    if nice:
+        lines += ["Nice to have"] + [f"- {item}" for item in nice] + [""]
+    kws = _texts(data.get("keywords"))
+    if kws:
+        lines += ["Core technologies & keywords: " + ", ".join(kws)]
+    return "\n".join(lines).strip()
+
+
+def synthesize_job(role: str, market: str, lang: str, provider: Provider, model: str, prior: dict | None = None) -> str:
+    """Synthesize a target job posting from a role title, market context, and past posting history."""
+    year = datetime.date.today().year
+    context = [
+        f"Role: {role}",
+        f"Year: {year}",
+        f"Market / Location / Mode: {market or 'Global / Remote'}",
+        f"Language: {lang}",
+    ]
+    if prior and prior.get("matched_count"):
+        kws = ", ".join(f"{k} ({n}x)" for k, n in prior.get("top_keywords", []))
+        reqs = "\n".join(f"- {r} ({n}x)" for r, n in prior.get("top_requirements", []))
+        context += [
+            "",
+            f"<PAST_APPLICATIONS_EVIDENCE matched_postings=\"{prior['matched_count']}\">",
+            f"Recurring keywords: {kws or '-'}",
+            f"Recurring requirements:\n{reqs or '-'}",
+            "</PAST_APPLICATIONS_EVIDENCE>",
+        ]
+    else:
+        context += ["", "No matching past postings in local history; use current market expectations."]
+    data = complete_json(SYNTHESIZE_JOB, "\n".join(context), provider, model)
+    return format_synthesized_job(data, role, market)
 
 
 def tailor(profile_text: str, job: str, template: Template, provider: Provider, model: str,

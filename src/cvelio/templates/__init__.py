@@ -29,15 +29,16 @@ TEMPLATES = {
             "Section order: Professional Summary, Experience, Skills, Education, Certifications.",
         ),
         Template(
-            "startup",
-            "Startups and product companies",
+            "engineering",
+            "Tech companies, AI labs, and product engineering teams",
             2,
-            10,
-            "Audience: a founder or engineering lead at a small, fast company. Tone: direct, "
-            "plain and warm, like a sharp colleague describing their work. Emphasise ownership, "
-            "things shipped end to end, speed, breadth and product impact. "
-            "Section order: Summary, Skills, Experience, Projects (only if the profile has "
-            "relevant ones), Education.",
+            10.5,
+            "Audience: engineering leads, staff/principal engineers, and CTOs. Tone: direct, "
+            "high-signal, and concrete, with zero filler. Emphasise systems architecture, "
+            "scale, latency/reliability numbers, end-to-end ownership, and shipped projects. "
+            "Section order: Summary, Skills, Experience, Projects (use heading \"Projects\" or "
+            "\"Independent Projects\", never \"Selected Project\", when relevant projects exist "
+            "in the profile or evidence), Education, Certifications.",
         ),
         Template(
             "academic",

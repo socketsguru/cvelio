@@ -3,11 +3,24 @@ import shutil
 import pytest
 import yaml
 
-from cvelio import config, profile, render, report
-from cvelio.cli import slug
+from cvelio import config, enrich, history, profile, render, report
+from cvelio.cli import cmd_show, parser, slug
 from cvelio.llm import PROVIDERS, LLMError, pick_model
-from cvelio.tailor import fence_additions, gap_policy, normalize
+from cvelio.tailor import fence_additions, format_synthesized_job, gap_policy, normalize, synthesize_job
 from cvelio.templates import TEMPLATES
+
+SAMPLE_PROFILE = """\
+# Sample profile for tests
+name: Ana Torres
+headline: Senior Software Engineer
+experience:
+  - company: Rutalia
+    title: Tech Lead
+    start: Mar 2022
+    end: Present
+    highlights:
+      - Built Go services and REST APIs.
+"""
 
 RAW = {
     "analysis": {"role": "Backend Engineer", "company": "Acme", "keywords": ["Go", "REST", "Kafka", "CI/CD"]},
@@ -70,12 +83,17 @@ def test_check_reports_coverage_and_unverified_terms():
     assert "Rust" in report.markdown(normalize(RAW), checks, {"template": "t", "provider": "p", "model": "m", "pages": 1})
 
 
-def test_example_profile_is_valid(tmp_path):
+def test_sample_profile_is_valid(tmp_path):
     path = tmp_path / "profile.yaml"
-    path.write_text(profile.example(), encoding="utf-8")
+    path.write_text(SAMPLE_PROFILE, encoding="utf-8")
     data, text = profile.load(path)
     assert data["name"] == "Ana Torres" and "#" not in text.splitlines()[0]
     assert yaml.safe_load(text) == data  # no evidence folder: the profile alone
+
+
+def test_skeleton_is_valid_yaml():
+    data = yaml.safe_load(profile.skeleton())
+    assert isinstance(data, dict) and "experience" in data
 
 
 @pytest.mark.parametrize("content", ["", "name: ''", "name: Ana", "- just\n- a list", "name: [unclosed"])
@@ -114,12 +132,12 @@ def test_watermark_only_when_asked():
 
 @pytest.mark.skipif(not shutil.which("tectonic"), reason="tectonic not installed")
 def test_watermarked_pdf_compiles(tmp_path):
-    built = render.build_pdf(normalize(RAW)["resume"], TEMPLATES["startup"], tmp_path / "w.pdf", watermark=True)
+    built = render.build_pdf(normalize(RAW)["resume"], TEMPLATES["engineering"], tmp_path / "w.pdf", watermark=True)
     assert built.pages == 1
 
 
 def test_gap_policy_levels():
-    assert [gap_policy(x) for x in (0, 0.2, 0.5, 0.74, 0.75, 1)] == ["strict", "strict", "adjacent", "adjacent", "free", "free"]
+    assert [gap_policy(x) for x in (0, 0.2, 0.5, 0.8, 0.81, 1)] == ["strict", "strict", "adjacent", "adjacent", "free", "free"]
     with pytest.raises(LLMError):
         gap_policy(1.5)
 
@@ -144,21 +162,91 @@ def test_secret_prefers_the_environment(monkeypatch, tmp_path):
 def test_watermark_fill_defaults_and_reads_config(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     config.load.cache_clear()
-    assert config.watermark_fill() == 0.55
+    assert config.watermark_fill() == 0.8
     config.save({"watermark_fill": 0.3})
     assert config.watermark_fill() == 0.3
     config.save({"watermark_fill": "oops"})
-    assert config.watermark_fill() == 0.55  # invalid value falls back to the default
+    assert config.watermark_fill() == 0.8  # invalid value falls back to the default
     config.load.cache_clear()
 
 
 def test_evidence_is_read_with_the_profile(tmp_path):
     path = tmp_path / "profile.yaml"
-    path.write_text(profile.example(), encoding="utf-8")
+    path.write_text(SAMPLE_PROFILE, encoding="utf-8")
     (tmp_path / "evidence").mkdir()
     (tmp_path / "evidence" / "github.yaml").write_text("projects:\n- name: tarifa\n  visibility: private\n", encoding="utf-8")
     _, text = profile.load(path)
     assert "evidence_from_github" in text and "visibility: private" in text
+
+
+def test_merge_evidence_preserves_distinct_and_archived_projects():
+    merged = enrich._merge_evidence([
+        {"projects": [{"name": "mirna", "archived": False}], "skills": ["Go", "Svelte"]},
+        {"projects": [{"name": "mirna-sockets", "archived": True}, {"name": "mirna", "archived": False}], "skills": ["go", "Rust"]},
+    ])
+    assert [p["name"] for p in merged["projects"]] == ["mirna", "mirna-sockets"]
+    assert merged["skills"] == ["Go", "Svelte", "Rust"]
+
+
+def test_show_lists_profile_and_evidence_paths(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    p = tmp_path / "cvelio" / "profile.yaml"
+    p.parent.mkdir(parents=True)
+    p.write_text(SAMPLE_PROFILE, encoding="utf-8")
+    (p.parent / "evidence").mkdir()
+    (p.parent / "evidence" / "github.yaml").write_text("skills: [Rust]\n", encoding="utf-8")
+    args = parser().parse_args(["show", "--profile", str(p)])
+    cmd_show(args)
+    out = capsys.readouterr().out
+    assert str(p) in out and "github.yaml" in out and "history.jsonl" in out and "less " not in out
+
+
+def test_history_record_load_and_match(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    history.record({
+        "role": "Senior Backend Engineer", "company": "Acme", "seniority": "Senior",
+        "must_have": ["Go microservices", "PostgreSQL"], "nice_to_have": ["Terraform"],
+        "keywords": ["Go", "PostgreSQL", "Kafka"],
+    }, market="LATAM hybrid")
+    history.record({
+        "role": "Backend Developer", "company": "Beta", "seniority": "Mid",
+        "must_have": ["Go microservices", "Redis caching"], "nice_to_have": [],
+        "keywords": ["Go", "Redis", "Docker"],
+    })
+    history.path().write_text(history.path().read_text(encoding="utf-8") + "not-json\n", encoding="utf-8")
+    loaded = history.load()
+    assert len(loaded) == 2
+
+    matched = history.match("Backend Engineer", loaded)
+    assert matched["matched_count"] == 2
+    assert matched["top_keywords"][0] == ("Go", 2)
+    assert matched["top_requirements"][0] == ("Go microservices", 2)
+    assert history.match("Scrum Master", loaded)["matched_count"] == 0
+
+
+def test_synthesize_job_uses_market_year_and_prior_history(monkeypatch):
+    captured = {}
+
+    def fake_complete_json(system, user, provider, model):
+        captured["user"] = user
+        return {
+            "role": "Backend Developer",
+            "summary": "Build backend APIs for regional commerce.",
+            "must_have": ["Go", "PostgreSQL"],
+            "nice_to_have": ["Terraform"],
+            "keywords": ["Go", "PostgreSQL", "Docker"],
+        }
+
+    monkeypatch.setattr("cvelio.tailor.complete_json", fake_complete_json)
+    prior = {"matched_count": 2, "top_keywords": [("Go", 2), ("Kafka", 1)], "top_requirements": [("REST APIs", 2)]}
+    posting = synthesize_job("Backend Developer", "LATAM hybrid", "English", PROVIDERS["gemini"], "gemini-3.8-flash", prior)
+    assert "LATAM hybrid" in captured["user"] and "Go (2x)" in captured["user"]
+    assert "Backend Developer (LATAM hybrid)" in posting and "Go, PostgreSQL, Docker" in posting
+
+
+def test_format_synthesized_job_without_market():
+    text = format_synthesized_job({"role": "QA Engineer", "must_have": ["Playwright"], "keywords": ["Playwright"]}, "QA Engineer")
+    assert text.startswith("QA Engineer\n") and "- Playwright" in text
 
 
 def test_adjacent_additions_are_fenced_into_familiar_with():
