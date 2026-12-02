@@ -39,6 +39,7 @@ def record(analysis: dict, company: str = "", market: str = "", source: str = "p
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return target
 

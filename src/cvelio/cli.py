@@ -315,6 +315,8 @@ def cmd_build(args) -> None:
             say(f"    Length      {built.pages} pages, target was {pages}")
         print(pdf, flush=True)
         say()
+    if not completed:
+        raise LLMError("No PDF was generated. See the errors above.")
     if watermark:
         say(f"These are aspirational drafts (FILL > {config.watermark_fill():g}): watermarked so they are not\n"
             "sent by mistake. Pass FORCE=1 to omit the watermark.\n")

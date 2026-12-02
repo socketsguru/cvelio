@@ -14,7 +14,10 @@ cvelio = "cvelio.cli:main"
 Repository = "https://github.com/socketsguru/cvelio"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "coverage>=7.10",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -25,3 +28,13 @@ packages = ["src/cvelio"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "unit: isolated functions and provider failure handling",
+    "integration: interactions between Cvelio components or with the PDF renderer",
+    "e2e: CLI subprocess with an isolated profile and a local HTTP provider",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["cvelio"]
+patch = ["subprocess"]

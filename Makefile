@@ -57,7 +57,7 @@ help:
 	@printf '  $(YELLOW)INSPECT & CLEAN$(RESET)\n'
 	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make show' 'Print paths to your raw profile & evidence files (FULL=1 dumps all)'
 	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make templates' 'List available resume styles'
-	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make test' 'Run the test suite'
+	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make test' 'Run unit, integration, and end-to-end tests with HTML coverage'
 	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make clean' 'Delete output/, caches, and .venv (keeps ~/.config/cvelio)'
 	@printf '\n'
 
@@ -80,10 +80,16 @@ doctor:
 	@$(RUN) doctor $(COMMON)
 
 test:
-	@uv run --quiet pytest -q
+	@uv run --quiet --locked coverage erase
+	@status=0; uv run --quiet --locked coverage run -m pytest -q -ra $(TEST_ARGS) || status=$$?; \
+		uv run --quiet --locked coverage combine --quiet && \
+		uv run --quiet --locked coverage report && \
+		uv run --quiet --locked coverage html && \
+		uv run --quiet --locked python -c 'from pathlib import Path; print("HTML coverage:", Path("htmlcov/index.html").resolve().as_uri())' || exit $$?; \
+		exit $$status
 
 clean:
-	@rm -rf output dist build .venv .pytest_cache .ruff_cache
+	@rm -rf output dist build .venv .pytest_cache .ruff_cache htmlcov .coverage .coverage.*
 	@find . -name __pycache__ -type d -prune -exec rm -rf {} +
 	@find . -type f \( -name '*.aux' -o -name '*.log' -o -name '*.out' -o -name '*.fls' -o -name '*.fdb_latexmk' \
 	    -o -name '*.synctex.gz' -o -name '*.xdv' -o -name '*.toc' -o -name '*.fit' -o -name '.DS_Store' \) -delete

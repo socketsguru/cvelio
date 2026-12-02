@@ -19,7 +19,14 @@ Set at least one LLM API key (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `OPENROU
 | `make cv ROLE="..."` | Builds for a generic role title when no posting exists (uses saved posting history + market context) |
 | `make show` | Lists the exact paths of your raw profile, evidence, and saved posting history (`FULL=1` prints profile + evidence) |
 | `make doctor` | Checks Tectonic, your profile, evidence, and API keys |
+| `make test` | Runs unit, integration, and end-to-end tests and prints a link to the HTML coverage report |
 | `make clean` | Deletes `output/`, caches, and `.venv`; keeps `~/.config/cvelio/` intact |
+
+### Tests and coverage
+
+Run `make test` to measure line and branch coverage, including CLI subprocesses. The command prints the local URL for `htmlcov/index.html`. Open it to see executed lines and branches by source file.
+
+Run an individual group with `make test TEST_ARGS="-m unit"`, `make test TEST_ARGS="-m integration"`, or `make test TEST_ARGS="-m e2e"`. Each run refreshes the report for the selected tests. The end-to-end tests use a local HTTP provider and isolated sample profiles. Tests that compile PDFs require Tectonic.
 
 ### 1. Set up your profile
 

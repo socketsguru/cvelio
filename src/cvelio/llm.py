@@ -82,15 +82,23 @@ def _post(url: str, headers: dict, payload: dict) -> dict:
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=300) as response:
-                return json.load(response)
+                data = json.load(response)
+                if not isinstance(data, dict):
+                    raise LLMError("The provider response was not a JSON object.")
+                return data
         except urllib.error.HTTPError as error:
-            if error.code in (429, 500, 502, 503, 529) and attempt < 2:
-                time.sleep(4 * (attempt + 1))
-                continue
-            detail = error.read().decode("utf-8", "replace")[:300]
-            raise LLMError(f"The provider answered HTTP {error.code}: {detail}") from None
+            with error:
+                retry = error.code in (429, 500, 502, 503, 529) and attempt < 2
+                if not retry:
+                    detail = error.read().decode("utf-8", "replace")[:300]
+                    raise LLMError(f"The provider answered HTTP {error.code}: {detail}") from None
+            time.sleep(4 * (attempt + 1))
         except urllib.error.URLError as error:
             raise LLMError(f"Could not reach the provider: {error.reason}") from None
+        except TimeoutError:
+            raise LLMError("The provider request timed out.") from None
+        except ValueError:
+            raise LLMError("The provider response was not valid JSON.") from None
     raise LLMError("The provider kept failing.")
 
 
@@ -129,8 +137,13 @@ def complete(system: str, user: str, provider: Provider, model: str) -> str:
 
 def complete_json(system: str, user: str, provider: Provider, model: str) -> dict:
     """Ask for a JSON object; tolerate code fences and retry once on bad JSON."""
-    for attempt in range(2):
-        text = complete(system, user, provider, model)
+    for _ in range(2):
+        try:
+            text = complete(system, user, provider, model)
+        except (KeyError, IndexError, TypeError):
+            raise LLMError(f"{provider.name} returned an incomplete completion.") from None
+        if not isinstance(text, str):
+            raise LLMError(f"{provider.name} returned completion content that was not text.")
         start, end = text.find("{"), text.rfind("}")
         try:
             data = json.loads(text[start : end + 1])

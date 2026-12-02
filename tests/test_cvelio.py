@@ -49,6 +49,7 @@ RAW = {
 PROFILE = "Built Go services and REST APIs. Set up CI/CD pipelines."
 
 
+@pytest.mark.integration
 def test_build_versions_existing_filename_with_new_posting_title(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     for name in ("ROLE", "MARKET", "COMPANY"):
@@ -98,6 +99,7 @@ def test_build_versions_existing_filename_with_new_posting_title(monkeypatch, tm
     assert third["fill"] == 0.8
 
 
+@pytest.mark.integration
 def test_build_compares_final_pdfs_with_one_rubric(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     for name in ("ROLE", "MARKET", "COMPANY"):
@@ -170,6 +172,7 @@ def test_comparison_handles_ties_and_missing_posting_terms(tmp_path):
     assert "No comparable keywords or requirements" in report.comparison(entries, "Developer", PROFILE, "Developer")
 
 
+@pytest.mark.integration
 def test_publish_pdf_restores_original_if_publication_fails(tmp_path):
     target = tmp_path / "resume.pdf"
     target.write_bytes(b"original PDF")
@@ -179,6 +182,7 @@ def test_publish_pdf_restores_original_if_publication_fails(tmp_path):
     assert target.read_bytes() == b"original PDF"
 
 
+@pytest.mark.integration
 def test_concurrent_publications_preserve_every_pdf(tmp_path):
     target = tmp_path / "resume.pdf"
     staged = [tmp_path / f"staged-{i}.pdf" for i in range(3)]
@@ -194,6 +198,7 @@ def test_concurrent_publications_preserve_every_pdf(tmp_path):
     assert not target.exists()
 
 
+@pytest.mark.integration
 def test_publish_migrates_matching_dated_filenames(tmp_path):
     target = tmp_path / "resume.pdf"
     today = date.today().isoformat()
@@ -214,6 +219,7 @@ def test_publish_migrates_matching_dated_filenames(tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("tectonic"), reason="Tectonic is not installed")
+@pytest.mark.integration
 def test_render_and_publish_keeps_original_pdf_bytes(tmp_path):
     target = tmp_path / "resume.pdf"
     staged = tmp_path / "staged.pdf"
@@ -281,6 +287,7 @@ def test_keyword_report_flags_terms_matching_declared_additions():
     assert checks["covered_added"] == ["RDS"]
 
 
+@pytest.mark.integration
 def test_build_sends_redacted_profile_and_renders_local_identity(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     for var in ("ROLE", "COMPANY", "MARKET"):
@@ -371,6 +378,7 @@ def test_document_fills_every_placeholder(name):
 
 @pytest.mark.skipif(not shutil.which("tectonic"), reason="tectonic not installed")
 @pytest.mark.parametrize("name", list(TEMPLATES))
+@pytest.mark.integration
 def test_templates_compile_and_leave_no_intermediate_files(tmp_path, name):
     built = render.build_pdf(normalize(RAW)["resume"], TEMPLATES[name], tmp_path / "out" / "resume.pdf")
     assert built.pages == 1 and built.fits
@@ -384,6 +392,7 @@ def test_watermark_only_when_asked():
 
 
 @pytest.mark.skipif(not shutil.which("tectonic"), reason="tectonic not installed")
+@pytest.mark.integration
 def test_watermarked_pdf_compiles(tmp_path):
     built = render.build_pdf(normalize(RAW)["resume"], TEMPLATES["engineering"], tmp_path / "w.pdf", watermark=True)
     assert built.pages == 1
@@ -423,6 +432,7 @@ def test_watermark_fill_defaults_and_reads_config(monkeypatch, tmp_path):
     config.load.cache_clear()
 
 
+@pytest.mark.integration
 def test_evidence_is_read_with_the_profile(tmp_path):
     path = tmp_path / "profile.yaml"
     path.write_text(SAMPLE_PROFILE, encoding="utf-8")
@@ -441,6 +451,7 @@ def test_merge_evidence_preserves_distinct_and_archived_projects():
     assert merged["skills"] == ["Go", "Svelte", "Rust"]
 
 
+@pytest.mark.integration
 def test_show_lists_profile_and_evidence_paths(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     p = tmp_path / "cvelio" / "profile.yaml"
@@ -454,6 +465,7 @@ def test_show_lists_profile_and_evidence_paths(monkeypatch, tmp_path, capsys):
     assert str(p) in out and "github.yaml" in out and "history.jsonl" in out and "less " not in out
 
 
+@pytest.mark.integration
 def test_history_record_load_and_match(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     history.record({
