@@ -73,7 +73,7 @@ When `TEMPLATE` and `PROVIDER` are omitted, Cvelio builds all three templates (`
 output/<company>/<template>/<your-name>-<role>.pdf
 ```
 
-The first PDF for each filename has no date. When the filename is reused, Cvelio dates the original using its file modification date and the new version using the local date of the build. For example, `ana-torres-backend-engineer--2026-12-01.pdf` and `ana-torres-backend-engineer--2026-12-02.pdf`. Further versions on the same day get a numeric suffix such as `--2026-12-02-2.pdf`.
+The first PDF goes directly in the template folder. When the filename is reused, Cvelio moves the original into a subfolder named after its file modification date and saves the new PDF in a subfolder named after the local build date. Every PDF keeps the same filename, for example `2026-12-01/ana-torres-backend-engineer.pdf` and `2026-12-02/ana-torres-backend-engineer.pdf`. Further versions on the same day use folder names such as `2026-12-02-2`. Builds also move matching PDFs saved with the previous dated filename format into these subfolders.
 
 If the posting title differs from the title in an existing PDF filename for the same application, set `FILE_ROLE` to the original title. Cvelio uses it for the filename and still tailors the new PDF to the pasted posting.
 

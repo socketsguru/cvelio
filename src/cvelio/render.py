@@ -5,11 +5,14 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from .templates import Template
+
+_VERSION_DIR = re.compile(r"(\d{4}-\d{2}-\d{2})(?:-\d+)?")
 
 _ESCAPES = {c: "\\" + c for c in "#$%&_{}"}
 _ESCAPES.update({"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"})
@@ -83,33 +86,59 @@ class Built:
     room: int   # words that fit on the pages the resume should occupy
 
 
-def _dated_path(target: Path, day: date) -> Path:
-    stem = f"{target.stem}--{day.isoformat()}"
-    candidate = target.with_name(stem + target.suffix)
+def _dated_path(target: Path, day: str) -> Path:
+    candidate = target.parent / day / target.name
     version = 2
     while candidate.exists():
-        candidate = target.with_name(f"{stem}-{version}{target.suffix}")
+        candidate = target.parent / f"{day}-{version}" / target.name
         version += 1
     return candidate
 
 
+def _move_pdf(source: Path, destination: Path) -> Path:
+    new_folder = not destination.parent.exists()
+    destination.parent.mkdir(exist_ok=True)
+    try:
+        return source.rename(destination)
+    except OSError:
+        if new_folder:
+            with suppress(OSError):
+                destination.parent.rmdir()
+        raise
+
+
+def _migrate_legacy_pdfs(target: Path) -> None:
+    prefix = f"{target.stem}--"
+    for pdf in sorted(target.parent.glob(f"{prefix}*.pdf")):
+        version = _VERSION_DIR.fullmatch(pdf.stem.removeprefix(prefix))
+        if version:
+            destination = target.parent / version[0] / target.name
+            if destination.exists():
+                destination = _dated_path(target, version[1])
+            _move_pdf(pdf, destination)
+
+
 def publish_pdf(staged: Path, target: Path) -> Path:
-    """Publish a finished PDF and date all versions once its filename is reused."""
+    """Publish a finished PDF, using dated folders when its filename is reused."""
     # Serialize the short publication step without leaving a lock file in the output.
     directory = os.open(target.parent, os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
+        _migrate_legacy_pdfs(target)
+        today = date.today().isoformat()
         if target.exists():
-            archive = _dated_path(target, date.fromtimestamp(target.stat().st_mtime))
-            target.rename(archive)
+            original_day = date.fromtimestamp(target.stat().st_mtime).isoformat()
+            archive = _move_pdf(target, _dated_path(target, original_day))
             try:
-                return staged.rename(_dated_path(target, date.today()))
+                return _move_pdf(staged, _dated_path(target, today))
             except OSError:
                 archive.rename(target)
+                with suppress(OSError):
+                    archive.parent.rmdir()
                 raise
-        if any(target.parent.glob(f"{target.stem}--????-??-??*.pdf")):
-            target = _dated_path(target, date.today())
-        return staged.rename(target)
+        if any(_VERSION_DIR.fullmatch(pdf.parent.name) for pdf in target.parent.glob(f"*/{target.name}")):
+            target = _dated_path(target, today)
+        return _move_pdf(staged, target)
     finally:
         os.close(directory)
 

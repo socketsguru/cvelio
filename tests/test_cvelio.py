@@ -81,17 +81,18 @@ def test_build_versions_existing_filename_with_new_posting_title(monkeypatch, tm
     args.run(args)
 
     today = date.today().isoformat()
-    assert {pdf.name: pdf.read_bytes() for pdf in target.parent.iterdir()} == {
-        f"{target.stem}--2025-12-01.pdf": b"original PDF",
-        f"{target.stem}--{today}.pdf": b"new PDF",
-        f"{target.stem}--{today}-2.pdf": b"new PDF",
+    assert {pdf.relative_to(target.parent).as_posix(): pdf.read_bytes()
+            for pdf in target.parent.rglob("*.pdf")} == {
+        f"2025-12-01/{target.name}": b"original PDF",
+        f"{today}/{target.name}": b"new PDF",
+        f"{today}-2/{target.name}": b"new PDF",
     }
     assert history.load()[-1]["role"] == "Cloud Developer"
     manifest = tmp_path / "out/.cvelio-builds.jsonl"
     first, second, third = [json.loads(line) for line in manifest.read_text().splitlines()]
     assert first["published_as"].endswith(target.name)
-    assert second["published_as"].endswith(f"--{today}.pdf")
-    assert third["published_as"].endswith(f"--{today}-2.pdf")
+    assert second["published_as"].endswith(f"/{today}/{target.name}")
+    assert third["published_as"].endswith(f"/{today}-2/{target.name}")
     assert third["sha256"] == hashlib.sha256(b"new PDF").hexdigest()
     assert (third["provider"], third["requested_model"], third["source"]) == ("anthropic", "test", "posting")
 
@@ -114,10 +115,29 @@ def test_concurrent_publications_preserve_every_pdf(tmp_path):
     with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(lambda pdf: render.publish_pdf(pdf, target), staged))
 
-    assert {pdf.read_text(encoding="utf-8") for pdf in tmp_path.iterdir()} == {
+    assert {pdf.read_text(encoding="utf-8") for pdf in tmp_path.rglob("resume.pdf")} == {
         pdf.stem for pdf in staged
     }
     assert not target.exists()
+
+
+def test_publish_migrates_matching_dated_filenames(tmp_path):
+    target = tmp_path / "resume.pdf"
+    today = date.today().isoformat()
+    (tmp_path / f"resume--{today}.pdf").write_bytes(b"first")
+    (tmp_path / f"resume--{today}-2.pdf").write_bytes(b"second")
+    unrelated = tmp_path / f"another-role--{today}.pdf"
+    unrelated.write_bytes(b"other role")
+    staged = tmp_path / "staged.pdf"
+    staged.write_bytes(b"third")
+
+    assert render.publish_pdf(staged, target) == tmp_path / f"{today}-3" / target.name
+    assert set(tmp_path.rglob("*.pdf")) == {
+        unrelated,
+        *(tmp_path / folder / target.name for folder in (today, f"{today}-2", f"{today}-3")),
+    }
+    assert (tmp_path / today / target.name).read_bytes() == b"first"
+    assert (tmp_path / f"{today}-2" / target.name).read_bytes() == b"second"
 
 
 @pytest.mark.skipif(not shutil.which("tectonic"), reason="Tectonic is not installed")
@@ -136,7 +156,7 @@ def test_render_and_publish_keeps_original_pdf_bytes(tmp_path):
     assert updated.startswith(b"%PDF") and updated != original
     published = render.publish_pdf(staged, target)
     assert published.read_bytes() == updated
-    assert {pdf.read_bytes() for pdf in tmp_path.glob("resume--*.pdf")} == {original, updated}
+    assert {pdf.read_bytes() for pdf in tmp_path.glob("*/resume.pdf")} == {original, updated}
 
 
 def test_normalize_drops_empty_parts_and_fixes_statuses():
