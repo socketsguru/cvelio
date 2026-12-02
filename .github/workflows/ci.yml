@@ -17,6 +17,13 @@ jobs:
           enable-cache: true
       - name: Install Tectonic
         uses: wtfjoke/setup-tectonic@v3
+      - name: Cache Tectonic bundle
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/Tectonic
+          key: tectonic-bundle-v1
+      - name: Warm up Tectonic font & package bundle
+        run: uv run pytest -q tests/test_render.py -k "test_templates_compile or test_watermarked_pdf_compiles"
       - name: Run unit, integration, and E2E tests
         run: make test
 
