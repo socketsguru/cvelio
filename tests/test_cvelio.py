@@ -98,6 +98,78 @@ def test_build_versions_existing_filename_with_new_posting_title(monkeypatch, tm
     assert third["fill"] == 0.8
 
 
+def test_build_compares_final_pdfs_with_one_rubric(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    for name in ("ROLE", "MARKET", "COMPANY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(profile, "load", lambda path: (
+        yaml.safe_load(SAMPLE_PROFILE), "Used EC2, S3, Python and Docker."
+    ))
+    monkeypatch.setattr(cli, "plan", lambda args: [
+        (template, PROVIDERS["anthropic"], "test") for template in TEMPLATES.values()
+    ])
+    monkeypatch.setattr(cli, "read_pasted_block", lambda prompt:
+                        "Required EC2 and S3. Python or Java. Docker and Kafka are a plus.")
+    analysis = {
+        **RAW["analysis"],
+        "must_have": ["AWS infrastructure", "Backend language", "Experience"],
+        "requirement_signals": [
+            {"requirement": "AWS infrastructure", "groups": [["EC2"], ["S3"]]},
+            {"requirement": "Backend language", "groups": [["Python", "Java"]]},
+            {"requirement": "Experience", "groups": [["MongoDB"]]},
+        ],
+    }
+    responses = {
+        "corporate": ["EC2", "S3", "Python", "MongoDB"],
+        "engineering": ["s3", "Java", "Docker", "Kafka"],
+        "academic": ["Unrelated"],
+    }
+
+    def tailor_posting(profile_text, job, template, *args, **kwargs):
+        resume = RAW["resume"]
+        if template.name == "corporate":
+            resume = {**resume, "sections": [*resume["sections"],
+                      {"heading": "Projects", "paragraphs": ["Deployed EC2 and S3 with Python."]}]}
+        return normalize({**RAW, "resume": resume, "analysis": {**analysis, "keywords": responses[template.name]}})
+
+    def build_pdf(resume, template, target, *args):
+        if template.name == "academic":
+            raise RuntimeError("compile failed")
+        target.write_bytes(b"PDF")
+        text = "EC2 S3 Python Docker" if template.name == "corporate" else "S3 Java Docker Kafka"
+        return render.Built(1, "", True, 4, text)
+
+    monkeypatch.setattr(cli, "tailor", tailor_posting)
+    monkeypatch.setattr(render, "build_pdf", build_pdf)
+    args = parser().parse_args(["build", "--company", "Acme", "--out", str(tmp_path / "out")])
+    args.run(args)
+
+    captured = capsys.readouterr()
+    assert len(captured.out.splitlines()) == 2
+    summary = captured.err.split("CV comparison", 1)[1]
+    assert "Backend Engineer at Acme" in summary
+    assert "Profile evidence · 2/2 tracked requirements complete" in summary
+    assert "Recommended · corporate · 88/100 · Shows AWS infrastructure, Backend language" in summary
+    assert "Lowest match · engineering · 24/100 · Incomplete: AWS infrastructure, Backend language" in summary
+    assert "3/6 backed terms in examples (EC2, S3, Python)" in summary
+    assert "4/6 (67%)" in summary and "2/6 (33%)" in summary
+    assert "academic" not in summary and "MongoDB" not in summary
+    assert "ATS-pass and interview probabilities are unavailable" in summary
+
+
+def test_comparison_handles_ties_and_missing_posting_terms(tmp_path):
+    result = normalize(RAW)
+    entries = [
+        report.ComparisonResume(name, tmp_path / name / "resume.pdf", "Go", result)
+        for name in ("corporate", "engineering")
+    ]
+    summary = report.comparison(entries, "Go developer", PROFILE, "Developer", synthetic=True)
+    assert "(role brief)" in summary
+    assert "Tie on the measured criteria." in summary
+    assert "Recommended" not in summary
+    assert "No comparable keywords or requirements" in report.comparison(entries, "Developer", PROFILE, "Developer")
+
+
 def test_publish_pdf_restores_original_if_publication_fails(tmp_path):
     target = tmp_path / "resume.pdf"
     target.write_bytes(b"original PDF")

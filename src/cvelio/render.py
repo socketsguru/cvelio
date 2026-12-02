@@ -84,6 +84,7 @@ class Built:
     source: str
     fits: bool  # within the page target, with no near-empty last page
     room: int   # words that fit on the pages the resume should occupy
+    text: str = ""  # text extracted from the final compiled pages
 
 
 def _dated_path(target: Path, day: str) -> Path:
@@ -143,10 +144,10 @@ def publish_pdf(staged: Path, target: Path) -> Path:
         os.close(directory)
 
 
-def _compile(source: str, target: Path) -> list[int]:
+def _compile(source: str, target: Path) -> list[str]:
     """Compile in a throwaway directory so no .aux/.log files are left behind.
 
-    Returns the number of words on each page of the PDF written to `target`.
+    Returns the extracted text of each page written to `target`.
     """
     from pypdf import PdfReader
 
@@ -159,12 +160,12 @@ def _compile(source: str, target: Path) -> list[int]:
         if run.returncode:
             raise RuntimeError("LaTeX compilation failed:\n" + run.stderr.strip()[-1500:])
         pdf = path.with_suffix(".pdf")
-        words = [len((page.extract_text() or "").split()) for page in PdfReader(pdf).pages]
-        if not sum(words):
+        text = [page.extract_text() or "" for page in PdfReader(pdf).pages]
+        if not any(page.strip() for page in text):
             raise RuntimeError("The generated PDF has no extractable text.")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(pdf, target)
-        return words
+        return text
 
 
 def build_pdf(resume: dict, template: Template, target: Path, paper: str = "letter",
@@ -177,11 +178,12 @@ def build_pdf(resume: dict, template: Template, target: Path, paper: str = "lett
     """
     goal = pages or template.pages
     source = document(resume, template, paper, watermark=watermark)
-    words = _compile(source, target)
+    text = _compile(source, target)
+    words = [len(page.split()) for page in text]
     over = len(words) > goal
     leftover = len(words) > 1 and words[-1] < 0.15 * (sum(words[:-1]) / len(words[:-1]))
     if not over and not leftover:
-        return Built(len(words), source, True, sum(words))
+        return Built(len(words), source, True, sum(words), "\n".join(text))
     wanted = goal if over else len(words) - 1
     scratch = target.with_name(target.name + ".fit")
     try:
@@ -190,9 +192,9 @@ def build_pdf(resume: dict, template: Template, target: Path, paper: str = "lett
             fitted = _compile(candidate, scratch)
             if len(fitted) <= wanted:
                 scratch.replace(target)
-                return Built(len(fitted), candidate, True, sum(fitted))
+                return Built(len(fitted), candidate, True, sum(len(page.split()) for page in fitted), "\n".join(fitted))
     finally:
         scratch.unlink(missing_ok=True)
     # A few stray lines on the last page are left alone: only running past the target
     # is worth asking the model to cut content for.
-    return Built(len(words), source, not over, sum(words[:wanted]))
+    return Built(len(words), source, not over, sum(words[:wanted]), "\n".join(text))

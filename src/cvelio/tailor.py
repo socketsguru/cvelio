@@ -30,7 +30,13 @@ in that order.
     "must_have": 5 to 8 requirements the posting treats as essential, each a short phrase,
     "nice_to_have": up to 6 secondary requirements,
     "keywords": 12 to 20 concrete terms a screener would search for (technologies, methods,
-    domain words), each 1 to 3 words, spelled as in the posting}
+    domain words), each 1 to 3 words, spelled as in the posting,
+    "requirement_signals": [{"requirement": exact text of a must_have item,
+    "groups": [[literal posting term, ...], ...]}]}
+   Use one group for each concept that must be present for that requirement. Terms within a
+   group are alternatives. For example, EC2 and S3 are [["EC2"], ["S3"]]; Java or Python is
+   [["Java", "Python"]]. Use only concrete terms from JOB. Skip requirements that cannot be
+   measured with concrete text signals (such as years of experience or willingness to travel).
    Deduplicate repeated requirements. When the posting accepts alternatives (for example,
    Java, Python or Node.js), treat them as one requirement; evidence for any one can satisfy it.
 
@@ -336,6 +342,11 @@ def normalize(data: dict, *, anonymous: bool = False) -> dict:
         "role": _text(raw.get("role")), "company": _text(raw.get("company")),
         "seniority": _text(raw.get("seniority")), "must_have": _texts(raw.get("must_have")),
         "nice_to_have": _texts(raw.get("nice_to_have")), "keywords": _texts(raw.get("keywords")),
+        "requirement_signals": [
+            {"requirement": _text(item.get("requirement")),
+             "groups": [terms for group in _list(item.get("groups")) if (terms := _texts(group))]}
+            for item in _dicts(raw.get("requirement_signals")) if _text(item.get("requirement"))
+        ],
     }
     coverage = [
         {"requirement": _text(c.get("requirement")),

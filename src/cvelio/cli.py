@@ -261,6 +261,7 @@ def cmd_build(args) -> None:
         history.record(first["analysis"], company=company_input or first["analysis"]["company"], market=market_input)
     company_dir = slug(company_input or first["analysis"]["company"], fallback="general" if role_input else "application")
     output = Path(args.out)
+    completed = []
 
     say()
     for (template, provider, model), result in zip(variants, results):
@@ -288,7 +289,7 @@ def cmd_build(args) -> None:
         except (LLMError, OSError, RuntimeError) as error:
             say(f"  {template.name} · {provider.name}: failed ({error})\n")
             continue
-        checks = report.check(result, combined)
+        completed.append(report.ComparisonResume(template.name, pdf, built.text, result))
         provenance = {
             "sha256": digest,
             "published_as": pdf.relative_to(output).as_posix(),
@@ -305,19 +306,11 @@ def cmd_build(args) -> None:
             history.record_build(output, provenance)
         except OSError as error:
             say(f"  Could not record model provenance for {pdf.name}: {error}")
-        total = len(checks["covered"]) + len(checks["missing"])
         say(f"  {template.name} · {provider.name} ({model}) · {built.pages} page{'s' if built.pages > 1 else ''}")
         say(f"    Role        {result['analysis']['role']}" + (f" at {company_input or result['analysis']['company']}" if (company_input or result["analysis"]["company"]) else ""))
-        say(f"    Must-haves  {checks['strong']} strong, {checks['partial']} partial, {checks['gap']} gap")
-        added_keywords = checks["covered_added"]
-        declared = f" ({len(added_keywords)} match declared additions)" if added_keywords else ""
-        say(f"    Keywords    {len(checks['covered'])}/{total} from the posting{declared}")
-        if checks["added"]:
+        if result["added"]:
             label = "Added" if policy == "free" else "Excluded"
-            say(f"    {label:<12}{len(checks['added'])} claim(s) beyond profile: {', '.join(a['claim'] for a in checks['added'])[:110]}")
-        gaps = [c["requirement"] for c in result["coverage"] if c["status"] == "gap"]
-        if gaps:
-            say(f"    Gaps        {', '.join(gaps)[:110]}")
+            say(f"    {label:<12}{len(result['added'])} claim(s) beyond profile: {', '.join(a['claim'] for a in result['added'])[:110]}")
         if built.pages > pages:
             say(f"    Length      {built.pages} pages, target was {pages}")
         print(pdf, flush=True)
@@ -333,6 +326,14 @@ def cmd_build(args) -> None:
             say(f"Like one? Build just that style: make cv ROLE=\"{role_input}\"{mkt_flag}{comp_flag}{file_flag} TEMPLATE=<template> PROVIDER=<provider>")
         else:
             say(f"Like one? Build just that style: pbpaste | make cv TEMPLATE=<template> PROVIDER=<provider>{comp_flag}{file_flag}")
+        say()
+    company = company_input or first["analysis"]["company"]
+    role = first["analysis"]["role"] or role_input or "Target role"
+    target = f"{role} at {company}" if company else role
+    summary = report.comparison(completed, job, profile_text, target, synthetic=bool(role_input),
+                                draft=watermark or policy == "free")
+    if summary:
+        say(summary)
 
 
 def cmd_show(args) -> None:
