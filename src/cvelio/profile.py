@@ -1,7 +1,9 @@
 """The profile: one YAML file holding everything true about you, more than any one resume uses."""
 import datetime
 import os
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -11,6 +13,10 @@ from .llm import Provider, complete_json
 
 class ProfileError(Exception):
     pass
+
+
+def _dump(data: dict) -> str:
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
 
 
 def default_path() -> Path:
@@ -55,9 +61,55 @@ def load(path: Path) -> tuple[dict, str]:
         raise ProfileError(f"{path} has no 'experience' or 'education' yet. Add some and try again.")
     from . import enrich
 
-    text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
+    text = _dump(data)
     evidence = enrich.load(path)
     return data, text + ("\n" + evidence if evidence else "")
+
+
+def for_tailoring(data: dict, combined: str) -> tuple[dict, str]:
+    """Keep the header on disk and redact repeated identifiers in profile and evidence."""
+    contact = data.get("contact") or {}
+    if not isinstance(contact, dict):
+        raise ProfileError("Profile contact must be a mapping.")
+    private = data.get("private_values", [])
+    if not isinstance(private, list) or any(not isinstance(value, str) for value in private):
+        raise ProfileError("Profile private_values must be a list of text values.")
+    links = contact.get("links") or []
+    if isinstance(links, str):
+        links = [links]
+    if not isinstance(links, list) or any(not isinstance(link, str) for link in links):
+        raise ProfileError("Profile contact links must be a list of URLs.")
+    header_fields = [contact.get(key) for key in ("location", "email", "phone")] + links
+    header = {"name": " ".join(str(data["name"]).split()),
+              "contact": list(dict.fromkeys(" ".join(str(value).split()) for value in header_fields if value))}
+    redacted_fields = {"name", "contact", "private_values"}
+    text = _dump({key: value for key, value in data.items() if key not in redacted_fields})
+    text += combined.removeprefix(_dump(data))
+
+    values = {header["name"], *header["contact"], *private}
+    for link in links:
+        bare = re.sub(r"^https?://", "", link.strip(), flags=re.IGNORECASE).rstrip("/")
+        if bare:
+            text = re.sub(r"(?<![\w./])(?:https?://)?" + re.escape(bare) + r"/?(?!\w)",
+                          "[withheld]", text, flags=re.IGNORECASE)
+        address = urlsplit("//" + bare)
+        path = address.path.strip("/").split("/")
+        if address.hostname in {"github.com", "www.github.com"} and len(path) == 1:
+            values.add(path[0])
+        if address.hostname in {"linkedin.com", "www.linkedin.com"} and len(path) == 2 and path[0] == "in":
+            values.add(path[1])
+    for value in sorted(values, key=len, reverse=True):
+        parts = value.split()
+        if not parts:
+            continue
+        literal = r"\s+".join(re.escape(part) for part in parts)
+        text = re.sub(r"(?<!\w)" + literal + r"(?!\w)", "[withheld]", text, flags=re.IGNORECASE)
+    phone = re.sub(r"\D", "", str(contact.get("phone") or ""))
+    if len(phone) >= 7:
+        digits = r"[ .()\-]*".join(phone)
+        text = re.sub(r"(?<!\w)\+?" + digits + r"(?!\w)", "[withheld]", text)
+    text = re.sub(r"\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}\b", "[withheld]", text, flags=re.IGNORECASE)
+    return header, text
 
 
 def read_source(path: Path) -> str:

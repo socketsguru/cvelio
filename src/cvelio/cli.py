@@ -209,7 +209,8 @@ def plan(args) -> list[tuple]:
 def cmd_build(args) -> None:
     settings = config.load()
     policy = gap_policy(args.fill)
-    _, profile_text = profile.load(profile_path(args))
+    profile_data, combined = profile.load(profile_path(args))
+    identity, profile_text = profile.for_tailoring(profile_data, combined)
     role_input = (args.role or os.getenv("ROLE") or "").strip()
     market_input = (args.market or os.getenv("MARKET") or "").strip()
     company_input = (args.company or os.getenv("COMPANY") or "").strip()
@@ -267,7 +268,7 @@ def cmd_build(args) -> None:
             say(f"  {template.name} · {provider.name}: failed ({result})\n")
             continue
         pages = args.pages or template.pages
-        name_slug = slug(result["resume"]["name"], fallback="resume")
+        name_slug = slug(identity["name"], fallback="resume")
         role_slug = slug(args.file_role or result["analysis"]["role"] or role_input, fallback="")
         filename = f"{name_slug}-{role_slug}.pdf" if role_slug else f"{name_slug}.pdf"
         pdf = output / company_dir / template.name / filename
@@ -275,19 +276,19 @@ def cmd_build(args) -> None:
             pdf.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=pdf.parent, prefix=".cvelio-") as temporary:
                 staged = Path(temporary) / filename
-                built = render.build_pdf(result["resume"], template, staged, "letter", pages, watermark)
+                built = render.build_pdf({**result["resume"], **identity}, template, staged, "letter", pages, watermark)
                 for keep in (0.92, 0.8):  # models rarely cut enough the first time
                     if built.fits:
                         break
                     say(f"  {template.name}: too long for {pages} clean page{'s' if pages > 1 else ''}; trimming...")
                     result = shorten(result, int(built.room * keep), provider, model)
-                    built = render.build_pdf(result["resume"], template, staged, "letter", pages, watermark)
+                    built = render.build_pdf({**result["resume"], **identity}, template, staged, "letter", pages, watermark)
                 digest = hashlib.sha256(staged.read_bytes()).hexdigest()
                 pdf = render.publish_pdf(staged, pdf)
         except (LLMError, OSError, RuntimeError) as error:
             say(f"  {template.name} · {provider.name}: failed ({error})\n")
             continue
-        checks = report.check(result, profile_text)
+        checks = report.check(result, combined)
         provenance = {
             "sha256": digest,
             "published_as": pdf.relative_to(output).as_posix(),
@@ -308,7 +309,9 @@ def cmd_build(args) -> None:
         say(f"  {template.name} · {provider.name} ({model}) · {built.pages} page{'s' if built.pages > 1 else ''}")
         say(f"    Role        {result['analysis']['role']}" + (f" at {company_input or result['analysis']['company']}" if (company_input or result["analysis"]["company"]) else ""))
         say(f"    Must-haves  {checks['strong']} strong, {checks['partial']} partial, {checks['gap']} gap")
-        say(f"    Keywords    {len(checks['covered'])}/{total} from the posting")
+        added_keywords = checks["covered_added"]
+        declared = f" ({len(added_keywords)} match declared additions)" if added_keywords else ""
+        say(f"    Keywords    {len(checks['covered'])}/{total} from the posting{declared}")
         if checks["added"]:
             say(f"    Added       {len(checks['added'])} claim(s) beyond profile: {', '.join(a['claim'] for a in checks['added'])[:110]}")
         gaps = [c["requirement"] for c in result["coverage"] if c["status"] == "gap"]

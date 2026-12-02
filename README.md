@@ -79,6 +79,8 @@ If the posting title differs from the title in an existing PDF filename for the 
 
 The output root also contains a local `.cvelio-builds.jsonl` log with the provider, requested model, template, and generation time for each successful PDF. Match the SHA-256 hash to find a record after the PDF is renamed. Provider aliases are recorded as requested, and the log is kept outside the PDF.
 
+During `make cv`, Cvelio adds your name, location, email, phone, and contact links locally when it renders the PDF. It removes those fields before sending the profile and masks matching text in the profile and evidence. To mask additional values such as internal project names, add a `private_values` list of strings to your profile. The model still receives the remaining career history, evidence, and job posting. This applies to CV generation, while profile import and evidence enrichment are separate operations.
+
 If `COMPANY=` is not passed, Cvelio prompts for the company name on the terminal (or infers it from the posting if run non-interactively).
 
 | Option | Meaning | Default |

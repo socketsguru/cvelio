@@ -34,17 +34,22 @@ def check(result: dict, profile_text: str) -> dict:
     text = resume_text(result["resume"])
     keywords = list(dict.fromkeys(result["analysis"]["keywords"]))
     covered = [k for k in keywords if contains(text, k)]
+    added = result.get("added", [])
+    covered_added = [k for k in covered if any(
+        contains(claim["claim"], k) or contains(k, claim["claim"]) for claim in added
+    )]
     skills = [i for s in result["resume"]["sections"] for skill in s["skills"] for i in skill["items"]]
     unverified = [t for t in dict.fromkeys(covered + skills) if not contains(profile_text, t)]
     statuses = [c["status"] for c in result["coverage"]]
     return {
         "covered": covered,
+        "covered_added": covered_added,
         "missing": [k for k in keywords if k not in covered],
         "unverified": unverified,
         "keyword_coverage": len(covered) / len(keywords) if keywords else 0.0,
         "strong": statuses.count("strong"), "partial": statuses.count("partial"), "gap": statuses.count("gap"),
         "words": len(text.split()),
-        "added": result.get("added", []),
+        "added": added,
     }
 
 
@@ -56,6 +61,7 @@ def markdown(result: dict, checks: dict, meta: dict) -> str:
         f"- Template: {meta['template']} · Gap filling: {meta.get('policy', 'strict')} · Model: {meta['provider']}/{meta['model']} · Pages: {meta['pages']} · Words: {checks['words']}",
         f"- Must-haves: {checks['strong']} strong, {checks['partial']} partial, {checks['gap']} gap",
         f"- Posting keywords in the resume: {len(checks['covered'])}/{len(checks['covered']) + len(checks['missing'])} ({checks['keyword_coverage']:.0%})",
+        f"- Posting keywords that match declared additions: {len(checks['covered_added'])}",
         "",
         "## Must-have requirements",
         "",

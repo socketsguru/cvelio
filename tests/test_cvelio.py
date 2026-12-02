@@ -53,7 +53,7 @@ def test_build_versions_existing_filename_with_new_posting_title(monkeypatch, tm
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     for name in ("ROLE", "MARKET", "COMPANY"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(profile, "load", lambda path: ({}, PROFILE))
+    monkeypatch.setattr(profile, "load", lambda path: (yaml.safe_load(SAMPLE_PROFILE), PROFILE))
     monkeypatch.setattr(cli, "plan", lambda args: [(TEMPLATES["corporate"], PROVIDERS["anthropic"], "test")])
     monkeypatch.setattr(cli, "read_pasted_block", lambda prompt: "Full posting")
 
@@ -176,6 +176,71 @@ def test_check_reports_coverage_and_unverified_terms():
     assert checks["unverified"] == ["Rust"]  # in the resume, never in the profile
     assert checks["keyword_coverage"] == 0.75
     assert "Rust" in report.markdown(normalize(RAW), checks, {"template": "t", "provider": "p", "model": "m", "pages": 1})
+
+
+def test_keyword_report_flags_terms_matching_declared_additions():
+    result = normalize(RAW)
+    result["analysis"]["keywords"] += ["RDS"]
+    result["resume"]["sections"][-1]["skills"].append({"label": "Familiar with", "items": ["Amazon RDS"]})
+    result["added"] = [{"claim": "Amazon RDS", "basis": "Relational database experience"}]
+    checks = report.check(result, PROFILE)
+    assert "RDS" in checks["covered"]
+    assert checks["covered_added"] == ["RDS"]
+
+
+def test_build_sends_redacted_profile_and_renders_local_identity(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    for var in ("ROLE", "COMPANY", "MARKET"):
+        monkeypatch.delenv(var, raising=False)
+    path = tmp_path / "profile.yaml"
+    data = {
+        **yaml.safe_load(SAMPLE_PROFILE),
+        "contact": {"email": "ana@example.com", "phone": "+52 123 456 7890",
+                    "location": "Villa Norte", "links": ["linkedin.com/in/ana-example"]},
+        "private_values": ["Internal Project North"],
+        "notes": ["Built a service for Internal Project North."],
+    }
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    (evidence / "sample.yaml").write_text(
+        yaml.safe_dump({"summary": "Ana Torres built Go APIs. "
+                        "https://linkedin.com/in/ana-example/; ana-example/repo; "
+                        "ANA@example.com; 52(123)456-7890; evidence@example.com"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "plan", lambda args: [(TEMPLATES["corporate"], PROVIDERS["anthropic"], "test")])
+    monkeypatch.setattr(cli, "read_pasted_block", lambda prompt: "Go Engineer at Acme")
+    requests = []
+
+    def complete_json(system, user, provider, model):
+        requests.append(user)
+        for value in ("ana torres", "ana@example.com", "ana-example", "villa norte", "123 456 7890",
+                      "52(123)456-7890", "internal project north", "evidence@example.com"):
+            assert value not in user.lower()
+        resume = {**RAW["resume"], "contact": ["invented@example.com"]}
+        del resume["name"]
+        return {**RAW, "resume": resume} if len(requests) == 1 else resume
+
+    builds = []
+
+    def build_pdf(resume, template, target, *args):
+        builds.append(resume)
+        assert resume["name"] == "Ana Torres"
+        assert resume["contact"] == ["Villa Norte", "ana@example.com", "+52 123 456 7890",
+                                     "linkedin.com/in/ana-example"]
+        target.write_bytes(b"PDF")
+        return render.Built(1, "", len(builds) == 2, 300)
+
+    monkeypatch.setattr("cvelio.tailor.complete_json", complete_json)
+    monkeypatch.setattr(render, "build_pdf", build_pdf)
+    args = parser().parse_args(["build", "--profile", str(path), "--company", "Acme",
+                                "--out", str(tmp_path / "out")])
+    args.run(args)
+    assert "built go apis" in requests[0].lower()
+    assert len(builds) == len(requests) == 2
+    assert "invented@example.com" not in requests[1]
+    assert (tmp_path / "out/acme/corporate/ana-torres-backend-engineer.pdf").exists()
 
 
 def test_sample_profile_is_valid(tmp_path):
