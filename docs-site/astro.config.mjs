@@ -10,7 +10,18 @@ function mermaidDiagrams() {
   return (tree) => {
     visit(tree, 'code', (node, index, parent) => {
       if (node.lang !== 'mermaid') return;
-      const svg = renderMermaidSVG(node.value, { bg: '#16181D', fg: '#F4F1EA', accent: '#D87A86' });
+      const svg = renderMermaidSVG(node.value, {
+        bg: '#13161C',
+        fg: '#F4F1EA',
+        line: '#64748B',
+        accent: '#E58A96',
+        muted: '#CBD5E1',
+        surface: '#1C212B',
+        border: '#384152',
+        nodeSpacing: 34,
+        layerSpacing: 46,
+        padding: 32,
+      });
       parent.children[index] = {
         type: 'paragraph',
         children: [{

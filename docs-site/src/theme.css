@@ -44,11 +44,12 @@ starlight-lang-select select {
 
 .sl-markdown-content img[src^='data:image/svg+xml'] {
   display: block;
-  width: auto;
+  width: 100%;
+  height: auto;
   max-width: 100%;
-  max-height: 44rem;
   margin-inline: auto;
-  background: #16181d;
+  background: #13161c;
+  border: 1px solid var(--sl-color-hairline-shade);
   border-radius: 0.75rem;
-  padding: 1rem 1.25rem;
+  padding: 0.75rem;
 }

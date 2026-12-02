@@ -7,14 +7,52 @@ description: Cómo procesa Cvelio perfiles, aísla datos personales, compila PDF
 
 ```mermaid
 flowchart TD
-    P["profile.yaml + evidence/*.yaml"] --> R["Redacción local de PII"]
-    J["Vacante o brief ROLE="] --> T["Redacción paralela con LLM"]
-    R --> T
-    T --> V["Normalización y reglas de redacción"]
-    V --> I["Restauración local de nombre y contacto"]
-    I --> L["Ajuste tipográfico con Tectonic"]
-    L --> Pub["Publicación versionada con flock"]
-    Pub --> Cmp["Comparación determinista de PDFs"]
+    subgraph LOCAL_IN["1 · Fuentes locales (~/.config/cvelio/)"]
+        P[("profile.yaml\n+ evidence/*.yaml")]:::store
+        H[("history.jsonl")]:::store
+        J(["Vacante o brief ROLE="]):::input
+    end
+
+    subgraph PRIVACY["2 · Frontera local de privacidad"]
+        R{{"Redacción local de PII\noculta nombre, contacto, handles -> [withheld]"}}:::privacy
+    end
+
+    subgraph MODEL["3 · Capa de modelos externos (sin PII)"]
+        T["Redacción paralela con LLM\nAnthropic · Gemini · OpenRouter"]:::llm
+        V("Normalización JSON\n+ Bloqueo de redacción débil"):::validate
+    end
+
+    subgraph RENDER["4 · Composición LaTeX, ajuste y auditoría"]
+        I{{"Restauración local de identidad"}}:::privacy
+        L[["Motor Tectonic LaTeX\nPDF en Latin Modern"]]:::render
+        FIT{"¿Cabe en las páginas?"}:::decision
+        S("Pasada de recorte\nmáx. 2x, anónima"):::trim
+        PUB[("Publicación atómica con flock\noutput/empresa/plantilla/*.pdf")]:::output
+        CMP(["Comparación determinista de PDFs\n70% Req · 20% Respaldados · 10% Ejemplos"]):::output
+    end
+
+    P ==> R
+    H -. "historial para ROLE=" .-> J
+    J ==> T
+    R ==>|"texto redactado"| T
+    T ==> V
+    V ==> I
+    I ==> L
+    L --> FIT
+    FIT -. "No · ajusta/recorta" .-> S
+    S -.-> I
+    FIT ==>|"Sí · ajuste limpio"| PUB
+    PUB ==>|"extracción pypdf"| CMP
+
+    classDef store fill:#272017,stroke:#F59E0B,color:#FEF3C7,stroke-width:1.8px
+    classDef input fill:#1E2436,stroke:#60A5FA,color:#DBEAFE,stroke-width:1.8px
+    classDef privacy fill:#38161E,stroke:#F43F5E,color:#FFE4E6,stroke-width:2px
+    classDef llm fill:#1F1D36,stroke:#A78BFA,color:#EDE9FE,stroke-width:1.8px
+    classDef validate fill:#1B2632,stroke:#38BDF8,color:#E0F2FE,stroke-width:1.6px
+    classDef render fill:#16292B,stroke:#2DD4BF,color:#CCFBF1,stroke-width:1.8px
+    classDef decision fill:#2E2216,stroke:#FB923C,color:#FFEDD5,stroke-width:1.8px
+    classDef trim fill:#2A1F2D,stroke:#E879F9,color:#FAE8FF,stroke-width:1.5px,stroke-dasharray:4 3
+    classDef output fill:#132A20,stroke:#34D399,color:#D1FAE5,stroke-width:2px
 ```
 
 ## Módulos principales

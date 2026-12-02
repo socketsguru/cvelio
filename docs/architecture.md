@@ -7,14 +7,52 @@ description: How Cvelio processes profiles, isolates personal identity, renders 
 
 ```mermaid
 flowchart TD
-    P["profile.yaml + evidence/*.yaml"] --> R["Local PII Redaction"]
-    J["Job Posting or ROLE= Brief"] --> T["Parallel LLM Tailoring"]
-    R --> T
-    T --> V["Normalize + Wording Checks"]
-    V --> I["Restore Local Name & Contact"]
-    I --> L["Tectonic LaTeX Fit Loop"]
-    L --> Pub["flock Versioned Publish"]
-    Pub --> Cmp["Deterministic PDF Comparison"]
+    subgraph LOCAL_IN["1 · Local Sources (~/.config/cvelio/)"]
+        P[("profile.yaml\n+ evidence/*.yaml")]:::store
+        H[("history.jsonl")]:::store
+        J(["Job Posting or ROLE= Brief"]):::input
+    end
+
+    subgraph PRIVACY["2 · Local Privacy Boundary"]
+        R{{"Local PII Redaction\nstrip name, contact, handles -> [withheld]"}}:::privacy
+    end
+
+    subgraph MODEL["3 · External Model Layer (Zero PII)"]
+        T["Parallel LLM Tailoring\nAnthropic · Gemini · OpenRouter"]:::llm
+        V("Normalize JSON\n+ Reject Weak Wording"):::validate
+    end
+
+    subgraph RENDER["4 · Local Typesetting, Fit & Audit"]
+        I{{"Restore Real Name & Contact"}}:::privacy
+        L[["Tectonic LaTeX Engine\nLatin Modern PDF"]]:::render
+        FIT{"Fits target pages?"}:::decision
+        S("Shorten pass\nmax 2x, anonymous"):::trim
+        PUB[("Atomic flock Publish\noutput/company/template/*.pdf")]:::output
+        CMP(["Deterministic PDF Comparison\n70% Reqs · 20% Backed · 10% Examples"]):::output
+    end
+
+    P ==> R
+    H -. "ROLE= history match" .-> J
+    J ==> T
+    R ==>|"redacted text"| T
+    T ==> V
+    V ==> I
+    I ==> L
+    L --> FIT
+    FIT -. "No · shrink/trim" .-> S
+    S -.-> I
+    FIT ==>|"Yes · clean fit"| PUB
+    PUB ==>|"pypdf text extract"| CMP
+
+    classDef store fill:#272017,stroke:#F59E0B,color:#FEF3C7,stroke-width:1.8px
+    classDef input fill:#1E2436,stroke:#60A5FA,color:#DBEAFE,stroke-width:1.8px
+    classDef privacy fill:#38161E,stroke:#F43F5E,color:#FFE4E6,stroke-width:2px
+    classDef llm fill:#1F1D36,stroke:#A78BFA,color:#EDE9FE,stroke-width:1.8px
+    classDef validate fill:#1B2632,stroke:#38BDF8,color:#E0F2FE,stroke-width:1.6px
+    classDef render fill:#16292B,stroke:#2DD4BF,color:#CCFBF1,stroke-width:1.8px
+    classDef decision fill:#2E2216,stroke:#FB923C,color:#FFEDD5,stroke-width:1.8px
+    classDef trim fill:#2A1F2D,stroke:#E879F9,color:#FAE8FF,stroke-width:1.5px,stroke-dasharray:4 3
+    classDef output fill:#132A20,stroke:#34D399,color:#D1FAE5,stroke-width:2px
 ```
 
 ## Module breakdown
