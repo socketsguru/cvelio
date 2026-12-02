@@ -81,7 +81,8 @@ If `COMPANY=` is not passed, Cvelio prompts for the company name on the terminal
 | `ROLE` | Role title when building without a job posting | none (reads stdin) |
 | `MARKET` | Market, region, or work mode for `ROLE=` (e.g. `"LATAM hybrid"`, `"US Remote"`) | `Global / Remote` |
 | `TEMPLATE` | `corporate`, `engineering`, or `academic` | all three |
-| `PROVIDER`, `MODEL` | Model provider and model override | random per template |
+| `PROVIDER` | Model provider: `anthropic`, `gemini`, or `openrouter` (uses default model) | random per template |
+| `MODEL` | Optional override for the provider's default model (rarely needed) | provider default |
 | `FILL` | Gap-filling policy from `0` to `1` (see below) | `0.5` |
 | `FORCE=1` | Omit the watermark even when `FILL > 0.8` (80%) | off |
 | `LANGUAGE` | Language of the resume (e.g. `Spanish`) | `English` |
@@ -109,11 +110,32 @@ Whenever `FILL` exceeds **`0.8` (80% Pareto threshold**, configurable via `water
 
 ## Models
 
-| Provider | Key | Default model |
-| --- | --- | --- |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
-| `gemini` | `GEMINI_API_KEY` | `gemini-3.8-flash` |
-| `openrouter` | `OPENROUTER_API_KEY` | `openrouter/free` |
+When you specify `PROVIDER=`, Cvelio automatically uses that provider's best model. You **do not** need to specify `MODEL=` unless you want to override it with a different model:
+
+| Provider | Key | Default model | Notes |
+| --- | --- | --- | --- |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | Top reasoning & writing for corporate & engineering resumes |
+| `gemini` | `GEMINI_API_KEY` | `gemini-3.8-flash` | Ultra-fast drafting via Vertex AI or Google AI Studio |
+| `openrouter` | `OPENROUTER_API_KEY` | `~openai/gpt-terra-latest` | Dynamic rolling alias; automatically routes to latest GPT Terra |
+
+### Examples with Providers
+
+```sh
+# Draft using Anthropic's Claude Opus 5.5 (no MODEL needed):
+make cv ROLE="AWS Cloud Engineer" COMPANY="Qualtop" PROVIDER=anthropic TEMPLATE=corporate
+
+# Draft in Spanish for a Mexican fintech using Opus 5.5:
+make cv ROLE="DevOps Lead" COMPANY="BMV" MARKET="Mexico City Hybrid" PROVIDER=anthropic LANGUAGE=Spanish
+
+# Draft using OpenRouter's latest GPT Terra:
+make cv ROLE="Senior Backend Engineer" COMPANY="Stripe" PROVIDER=openrouter TEMPLATE=engineering
+
+# Draft using Google Gemini:
+make cv ROLE="Solutions Architect" COMPANY="Google" PROVIDER=gemini TEMPLATE=engineering
+
+# Only pass MODEL= if you explicitly want to test a different model:
+make cv ROLE="Cloud Architect" PROVIDER=openrouter MODEL="anthropic/claude-3.5-sonnet"
+```
 
 To persist a custom model per provider, set `<PROVIDER>_MODEL` (e.g. `OPENROUTER_MODEL=...`) in your environment, `.env`, or under `env:` in `~/.config/cvelio/config.yaml`.
 

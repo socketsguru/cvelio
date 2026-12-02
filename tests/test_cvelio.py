@@ -264,7 +264,7 @@ def test_model_precedence(monkeypatch, tmp_path):
     config.load.cache_clear()
     for name in ("CVELIO_MODEL", "OPENROUTER_MODEL", "OPENAI_MODEL"):
         monkeypatch.delenv(name, raising=False)
-    assert pick_model(PROVIDERS["openrouter"]) == "openrouter/free"
+    assert pick_model(PROVIDERS["openrouter"]) == "~openai/gpt-terra-latest"
     monkeypatch.setenv("CVELIO_MODEL", "global")
     monkeypatch.setenv("OPENROUTER_MODEL", "mine")
     assert pick_model(PROVIDERS["openrouter"]) == "mine"
