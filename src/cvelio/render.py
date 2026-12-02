@@ -1,9 +1,12 @@
 """Turn tailored resume data into LaTeX and compile it to a PDF with Tectonic."""
+import fcntl
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from .templates import Template
@@ -78,6 +81,37 @@ class Built:
     source: str
     fits: bool  # within the page target, with no near-empty last page
     room: int   # words that fit on the pages the resume should occupy
+
+
+def _dated_path(target: Path, day: date) -> Path:
+    stem = f"{target.stem}--{day.isoformat()}"
+    candidate = target.with_name(stem + target.suffix)
+    version = 2
+    while candidate.exists():
+        candidate = target.with_name(f"{stem}-{version}{target.suffix}")
+        version += 1
+    return candidate
+
+
+def publish_pdf(staged: Path, target: Path) -> Path:
+    """Publish a finished PDF and date all versions once its filename is reused."""
+    # Serialize the short publication step without leaving a lock file in the output.
+    directory = os.open(target.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if target.exists():
+            archive = _dated_path(target, date.fromtimestamp(target.stat().st_mtime))
+            target.rename(archive)
+            try:
+                return staged.rename(_dated_path(target, date.today()))
+            except OSError:
+                archive.rename(target)
+                raise
+        if any(target.parent.glob(f"{target.stem}--????-??-??*.pdf")):
+            target = _dated_path(target, date.today())
+        return staged.rename(target)
+    finally:
+        os.close(directory)
 
 
 def _compile(source: str, target: Path) -> list[int]:

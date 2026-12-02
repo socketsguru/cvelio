@@ -1,5 +1,6 @@
-"""Persistent history of job posting analyses in ~/.config/cvelio/history.jsonl."""
+"""Persistent job posting analyses and local PDF build records."""
 import datetime
+import fcntl
 import json
 import re
 from collections import Counter
@@ -59,6 +60,17 @@ def load() -> list[dict]:
         if isinstance(item, dict) and item.get("role"):
             entries.append(item)
     return entries
+
+
+def record_build(output: Path, entry: dict) -> Path:
+    """Keep model provenance outside the shareable PDF, keyed by its content hash."""
+    target = output / ".cvelio-builds.jsonl"
+    line = json.dumps({"generated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                       **entry}, ensure_ascii=False)
+    with target.open("a", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.write(line + "\n")
+    return target
 
 
 def _score(query_tokens: set[str], domain_tokens: set[str], entry_role: str) -> float:

@@ -1,9 +1,14 @@
+import hashlib
+import json
+import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
 
 import pytest
 import yaml
 
-from cvelio import config, enrich, history, profile, render, report
+from cvelio import cli, config, enrich, history, profile, render, report
 from cvelio.cli import cmd_show, parser, slug
 from cvelio.llm import PROVIDERS, LLMError, pick_model
 from cvelio.tailor import fence_additions, format_synthesized_job, gap_policy, normalize, synthesize_job
@@ -42,6 +47,96 @@ RAW = {
     "coverage": [{"requirement": "Go", "status": "strong", "evidence": "x"}, {"requirement": "Kafka", "status": "weird"}],
 }
 PROFILE = "Built Go services and REST APIs. Set up CI/CD pipelines."
+
+
+def test_build_versions_existing_filename_with_new_posting_title(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    for name in ("ROLE", "MARKET", "COMPANY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(profile, "load", lambda path: ({}, PROFILE))
+    monkeypatch.setattr(cli, "plan", lambda args: [(TEMPLATES["corporate"], PROVIDERS["anthropic"], "test")])
+    monkeypatch.setattr(cli, "read_pasted_block", lambda prompt: "Full posting")
+
+    def tailor_posting(profile_text, job, *args, **kwargs):
+        assert job == "Full posting"
+        return normalize({**RAW, "analysis": {**RAW["analysis"], "role": "Cloud Developer"}})
+
+    def build_pdf(resume, template, target, *args):
+        target.write_bytes(b"new PDF")
+        return render.Built(1, "", True, 1)
+
+    monkeypatch.setattr(cli, "tailor", tailor_posting)
+    monkeypatch.setattr(render, "build_pdf", build_pdf)
+    args = parser().parse_args(["build", "--company", "Acme", "--out", str(tmp_path / "out"),
+                                "--file-role", "Backend Engineer"])
+
+    target = tmp_path / "out/acme/corporate/ana-torres-backend-engineer.pdf"
+    args.run(args)
+    assert list(target.parent.iterdir()) == [target]
+    target.write_bytes(b"original PDF")
+    old_day = datetime(2025, 12, 1, 12).timestamp()
+    os.utime(target, (old_day, old_day))
+
+    args.run(args)
+    args.run(args)
+
+    today = date.today().isoformat()
+    assert {pdf.name: pdf.read_bytes() for pdf in target.parent.iterdir()} == {
+        f"{target.stem}--2025-12-01.pdf": b"original PDF",
+        f"{target.stem}--{today}.pdf": b"new PDF",
+        f"{target.stem}--{today}-2.pdf": b"new PDF",
+    }
+    assert history.load()[-1]["role"] == "Cloud Developer"
+    manifest = tmp_path / "out/.cvelio-builds.jsonl"
+    first, second, third = [json.loads(line) for line in manifest.read_text().splitlines()]
+    assert first["published_as"].endswith(target.name)
+    assert second["published_as"].endswith(f"--{today}.pdf")
+    assert third["published_as"].endswith(f"--{today}-2.pdf")
+    assert third["sha256"] == hashlib.sha256(b"new PDF").hexdigest()
+    assert (third["provider"], third["requested_model"], third["source"]) == ("anthropic", "test", "posting")
+
+
+def test_publish_pdf_restores_original_if_publication_fails(tmp_path):
+    target = tmp_path / "resume.pdf"
+    target.write_bytes(b"original PDF")
+    with pytest.raises(FileNotFoundError):
+        render.publish_pdf(tmp_path / "missing.pdf", target)
+    assert list(tmp_path.iterdir()) == [target]
+    assert target.read_bytes() == b"original PDF"
+
+
+def test_concurrent_publications_preserve_every_pdf(tmp_path):
+    target = tmp_path / "resume.pdf"
+    staged = [tmp_path / f"staged-{i}.pdf" for i in range(3)]
+    for pdf in staged:
+        pdf.write_text(pdf.stem, encoding="utf-8")
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(lambda pdf: render.publish_pdf(pdf, target), staged))
+
+    assert {pdf.read_text(encoding="utf-8") for pdf in tmp_path.iterdir()} == {
+        pdf.stem for pdf in staged
+    }
+    assert not target.exists()
+
+
+@pytest.mark.skipif(not shutil.which("tectonic"), reason="Tectonic is not installed")
+def test_render_and_publish_keeps_original_pdf_bytes(tmp_path):
+    target = tmp_path / "resume.pdf"
+    staged = tmp_path / "staged.pdf"
+    resume = normalize(RAW)["resume"]
+    template = TEMPLATES["corporate"]
+    render.build_pdf(resume, template, staged)
+    original = staged.read_bytes()
+    assert original.startswith(b"%PDF")
+    assert render.publish_pdf(staged, target) == target
+
+    render.build_pdf({**resume, "headline": "Cloud Integration Engineer"}, template, staged)
+    updated = staged.read_bytes()
+    assert updated.startswith(b"%PDF") and updated != original
+    published = render.publish_pdf(staged, target)
+    assert published.read_bytes() == updated
+    assert {pdf.read_bytes() for pdf in tmp_path.glob("resume--*.pdf")} == {original, updated}
 
 
 def test_normalize_drops_empty_parts_and_fixes_statuses():

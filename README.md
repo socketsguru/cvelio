@@ -73,12 +73,19 @@ When `TEMPLATE` and `PROVIDER` are omitted, Cvelio builds all three templates (`
 output/<company>/<template>/<your-name>-<role>.pdf
 ```
 
+The first PDF for each filename has no date. When the filename is reused, Cvelio dates the original using its file modification date and the new version using the local date of the build. For example, `ana-torres-backend-engineer--2026-12-01.pdf` and `ana-torres-backend-engineer--2026-12-02.pdf`. Further versions on the same day get a numeric suffix such as `--2026-12-02-2.pdf`.
+
+If the posting title differs from the title in an existing PDF filename for the same application, set `FILE_ROLE` to the original title. Cvelio uses it for the filename and still tailors the new PDF to the pasted posting.
+
+The output root also contains a local `.cvelio-builds.jsonl` log with the provider, requested model, template, and generation time for each successful PDF. Match the SHA-256 hash to find a record after the PDF is renamed. Provider aliases are recorded as requested, and the log is kept outside the PDF.
+
 If `COMPANY=` is not passed, Cvelio prompts for the company name on the terminal (or infers it from the posting if run non-interactively).
 
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `COMPANY` | Target company folder name | prompted / inferred |
 | `ROLE` | Role title when building without a job posting | none (reads stdin) |
+| `FILE_ROLE` | Role title to use in the PDF filename | title from the analysis |
 | `MARKET` | Market, region, or work mode for `ROLE=` (e.g. `"LATAM hybrid"`, `"US Remote"`) | `Global / Remote` |
 | `TEMPLATE` | `corporate`, `engineering`, or `academic` | all three |
 | `PROVIDER` | Model provider: `anthropic`, `gemini`, or `openrouter` (uses default model) | random per template |

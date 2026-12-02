@@ -5,7 +5,7 @@
 RUN := uv run --quiet cvelio
 
 COMMON := $(if $(PROFILE),--profile "$(PROFILE)") $(if $(PROVIDER),--provider $(PROVIDER)) $(if $(MODEL),--model "$(MODEL)")
-BUILD  := $(if $(COMPANY),--company "$(COMPANY)") $(if $(ROLE),--role "$(ROLE)") $(if $(MARKET),--market "$(MARKET)") \
+BUILD  := $(if $(COMPANY),--company "$(COMPANY)") $(if $(ROLE),--role "$(ROLE)") $(if $(FILE_ROLE),--file-role "$(FILE_ROLE)") $(if $(MARKET),--market "$(MARKET)") \
           $(if $(TEMPLATE),--template $(TEMPLATE)) $(if $(FILL),--fill $(FILL)) $(if $(FORCE),--force) \
           $(if $(LANGUAGE),--lang "$(LANGUAGE)") $(if $(PAGES),--pages $(PAGES)) $(if $(OUT),--out "$(OUT)")
 
@@ -37,6 +37,7 @@ help:
 	@printf '  $(YELLOW)BUILD OPTIONS$(RESET)\n'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'COMPANY=name' 'Target company folder (prompted if omitted)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'ROLE="title"' 'Build by role title without a posting (uses history.jsonl + LLM)'
+	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'FILE_ROLE="title"' 'Use this role in the PDF filename (still reads the posting)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'MARKET="region mode"' 'Market context for ROLE= (e.g. "LATAM hybrid", "US Remote")'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'TEMPLATE=name' 'corporate | engineering | academic (default: all 3)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'PROVIDER=name' 'anthropic | gemini | openrouter (default: random per template)'

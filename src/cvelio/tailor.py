@@ -23,6 +23,8 @@ in that order.
     "nice_to_have": up to 6 secondary requirements,
     "keywords": 12 to 20 concrete terms a screener would search for (technologies, methods,
     domain words), each 1 to 3 words, spelled as in the posting}
+   Deduplicate repeated requirements. When the posting accepts alternatives (for example,
+   Java, Python or Node.js), treat them as one requirement; evidence for any one can satisfy it.
 
 2. "resume": the tailored document.
    {"name": str, "headline": str, "contact": [str, ...],
@@ -53,6 +55,11 @@ Aiming the resume at the job
   or specialty the profile does not support.
 - Summary: 2 or 3 sentences. Open with the experience that best answers the must-haves.
   Name the posting's domain or industry only when the profile shows work in it.
+  If the posting names a main business objective or a key differentiator, surface the closest
+  demonstrated project or result on the first page. Explain the part the candidate actually did.
+  For a partial match, name the supported technology or integration and keep the unproven scope
+  out of the resume. For example, an AWS queue that decoupled a workload is evidence of cloud
+  messaging, but by itself it is not evidence of connecting to an on-premises broker.
 - Experience: keep every role, in reverse chronological order, with its real employer, title
   and dates. Give space in proportion to relevance: 3 to 5 bullets for roles with strong
   evidence for this job, 1 or 2 for the others. Inside a role, put the most relevant bullet

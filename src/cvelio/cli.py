@@ -1,11 +1,13 @@
 """Cvelio command line. The Makefile wraps these commands; `make help` lists them."""
 import argparse
 import datetime
+import hashlib
 import os
 import random
 import re
 import shutil
 import sys
+import tempfile
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -257,6 +259,7 @@ def cmd_build(args) -> None:
     if not role_input:
         history.record(first["analysis"], company=company_input or first["analysis"]["company"], market=market_input)
     company_dir = slug(company_input or first["analysis"]["company"], fallback="general" if role_input else "application")
+    output = Path(args.out)
 
     say()
     for (template, provider, model), result in zip(variants, results):
@@ -265,21 +268,42 @@ def cmd_build(args) -> None:
             continue
         pages = args.pages or template.pages
         name_slug = slug(result["resume"]["name"], fallback="resume")
-        role_slug = slug(result["analysis"]["role"] or role_input, fallback="")
+        role_slug = slug(args.file_role or result["analysis"]["role"] or role_input, fallback="")
         filename = f"{name_slug}-{role_slug}.pdf" if role_slug else f"{name_slug}.pdf"
-        pdf = Path(args.out) / company_dir / template.name / filename
+        pdf = output / company_dir / template.name / filename
         try:
-            built = render.build_pdf(result["resume"], template, pdf, "letter", pages, watermark)
-            for keep in (0.92, 0.8):  # two attempts: models rarely cut enough the first time
-                if built.fits:
-                    break
-                say(f"  {template.name}: too long for {pages} clean page{'s' if pages > 1 else ''}; trimming...")
-                result = shorten(result, int(built.room * keep), provider, model)
-                built = render.build_pdf(result["resume"], template, pdf, "letter", pages, watermark)
-        except (LLMError, RuntimeError) as error:
+            pdf.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=pdf.parent, prefix=".cvelio-") as temporary:
+                staged = Path(temporary) / filename
+                built = render.build_pdf(result["resume"], template, staged, "letter", pages, watermark)
+                for keep in (0.92, 0.8):  # models rarely cut enough the first time
+                    if built.fits:
+                        break
+                    say(f"  {template.name}: too long for {pages} clean page{'s' if pages > 1 else ''}; trimming...")
+                    result = shorten(result, int(built.room * keep), provider, model)
+                    built = render.build_pdf(result["resume"], template, staged, "letter", pages, watermark)
+                digest = hashlib.sha256(staged.read_bytes()).hexdigest()
+                pdf = render.publish_pdf(staged, pdf)
+        except (LLMError, OSError, RuntimeError) as error:
             say(f"  {template.name} · {provider.name}: failed ({error})\n")
             continue
         checks = report.check(result, profile_text)
+        provenance = {
+            "sha256": digest,
+            "published_as": pdf.relative_to(output).as_posix(),
+            "provider": provider.name,
+            "requested_model": model,
+            "template": template.name,
+            "source": "synthetic" if role_input else "posting",
+            "language": args.lang,
+            "fill": args.fill,
+        }
+        if role_input:
+            provenance.update(brief_provider=synth_provider.name, brief_requested_model=synth_model)
+        try:
+            history.record_build(output, provenance)
+        except OSError as error:
+            say(f"  Could not record model provenance for {pdf.name}: {error}")
         total = len(checks["covered"]) + len(checks["missing"])
         say(f"  {template.name} · {provider.name} ({model}) · {built.pages} page{'s' if built.pages > 1 else ''}")
         say(f"    Role        {result['analysis']['role']}" + (f" at {company_input or result['analysis']['company']}" if (company_input or result["analysis"]["company"]) else ""))
@@ -299,11 +323,12 @@ def cmd_build(args) -> None:
             "sent by mistake. Pass FORCE=1 to omit the watermark.\n")
     if len(variants) > 1:
         comp_flag = f" COMPANY=\"{company_input}\"" if company_input else ""
+        file_flag = f' FILE_ROLE="{args.file_role}"' if args.file_role else ""
         if role_input:
             mkt_flag = f" MARKET=\"{market_input}\"" if market_input else ""
-            say(f"Like one? Build just that style: make cv ROLE=\"{role_input}\"{mkt_flag}{comp_flag} TEMPLATE=<template> PROVIDER=<provider>")
+            say(f"Like one? Build just that style: make cv ROLE=\"{role_input}\"{mkt_flag}{comp_flag}{file_flag} TEMPLATE=<template> PROVIDER=<provider>")
         else:
-            say(f"Like one? Build just that style: pbpaste | make cv TEMPLATE=<template> PROVIDER=<provider>{comp_flag}")
+            say(f"Like one? Build just that style: pbpaste | make cv TEMPLATE=<template> PROVIDER=<provider>{comp_flag}{file_flag}")
 
 
 def cmd_show(args) -> None:
@@ -406,6 +431,7 @@ def parser() -> argparse.ArgumentParser:
                        description="Write PDF resumes aimed at one job posting (stdin) or a generic role title (--role).")
     p.add_argument("-c", "--company", help="target company name for the output folder")
     p.add_argument("--role", help="target role title when no posting is pasted (e.g. 'Backend Developer')")
+    p.add_argument("--file-role", help="role to use in the PDF filename, independent of the posting title")
     p.add_argument("--market", help="target market, location, or work mode for --role (e.g. 'LATAM hybrid', 'US Remote')")
     p.add_argument("-t", "--template", choices=list(TEMPLATES), help="build only this style (see: cvelio templates)")
     p.add_argument("--fill", type=fill_level, default=0.5, metavar="0..1",
