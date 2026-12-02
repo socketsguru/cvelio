@@ -237,3 +237,11 @@ profile.yaml
 *.synctex.gz
 *.toc
 *.xdv
+
+# Web and documentation sites (Astro, Cloudflare Pages, Vercel)
+node_modules/
+.astro/
+.wrangler/
+.vercel/
+docs-site/dist/
+web/dist/

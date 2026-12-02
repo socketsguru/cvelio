@@ -138,17 +138,23 @@ def linkedin(url: str) -> str:
 
     def run(actor: str, payload: dict):
         return _post(f"https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items",
-                     {"Authorization": "Bearer " + token}, payload)
+                     {"Authorization": "Bearer " + token}, payload, allow_list=True)
 
     profile = run(PROFILE_ACTOR, {"profileScraperMode": "Profile details no email ($4 per 1k)", "queries": [url]})
     posts = run(POSTS_ACTOR, {"targetUrls": [url], "maxPosts": 30, "includeReposts": False})
     if not profile:
         raise LLMError(f"Apify found no LinkedIn profile at {url}.")
-    posts = [{"date": str((p.get("postedAt") or {}).get("date") or p.get("postedAt") or "")[:10],
-              "text": str(p.get("content") or p.get("text") or "")[:1500]} for p in posts if isinstance(p, dict)]
-    posts = [p for p in posts if p["text"].strip()]
+    cleaned_posts = []
+    for post in posts if isinstance(posts, list) else []:
+        if not isinstance(post, dict):
+            continue
+        posted = post.get("postedAt")
+        when = posted.get("date") if isinstance(posted, dict) else posted
+        text = str(post.get("content") or post.get("text") or "")[:1500]
+        if text.strip():
+            cleaned_posts.append({"date": str(when or "")[:10], "text": text})
     return (f"<LINKEDIN_PROFILE>\n{json.dumps(_prune(profile), ensure_ascii=False)[:40000]}\n</LINKEDIN_PROFILE>\n\n"
-            f"<LINKEDIN_POSTS>\n{json.dumps(posts, ensure_ascii=False)[:40000]}\n</LINKEDIN_POSTS>")
+            f"<LINKEDIN_POSTS>\n{json.dumps(cleaned_posts, ensure_ascii=False)[:40000]}\n</LINKEDIN_POSTS>")
 
 
 def folder(profile_path: Path) -> Path:

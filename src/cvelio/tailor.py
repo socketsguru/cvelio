@@ -294,7 +294,7 @@ def shorten(result: dict, words: int, provider: Provider, model: str) -> dict:
 
 
 def _text(value) -> str:
-    return " ".join(str(value).split()) if isinstance(value, (str, int, float)) else ""
+    return " ".join(str(value).split()) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ""
 
 
 def _list(value) -> list:

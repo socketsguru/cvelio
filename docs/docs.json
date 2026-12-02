@@ -1,0 +1,41 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Cvelio",
+  "colors": {
+    "primary": "#7A1F2B",
+    "light": "#A33242",
+    "dark": "#7A1F2B"
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Getting Started",
+        "group_es": "Inicio",
+        "pages": [
+          "quickstart",
+          "profile",
+          "enrichment"
+        ]
+      },
+      {
+        "group": "Building Resumes",
+        "group_es": "Creación de CVs",
+        "pages": [
+          "building",
+          "templates",
+          "gap-policy"
+        ]
+      },
+      {
+        "group": "Configuration & Architecture",
+        "group_es": "Configuración y Arquitectura",
+        "pages": [
+          "providers",
+          "architecture",
+          "cli-reference"
+        ]
+      }
+    ]
+  }
+}

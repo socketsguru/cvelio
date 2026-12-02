@@ -29,8 +29,9 @@ def load() -> dict:
         data = {}
     if not isinstance(data, dict):
         data = {}
-    for key, value in (data.get("env") or {}).items():
-        os.environ.setdefault(str(key), str(value))
+    if isinstance(data.get("env"), dict):
+        for key, value in data["env"].items():
+            os.environ.setdefault(str(key), str(value))
     return data
 
 

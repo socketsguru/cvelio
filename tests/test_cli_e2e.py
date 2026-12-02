@@ -63,6 +63,10 @@ def local_provider():
 
 
 def _resume_response(path, request):
+    if ":generateContent" in path:
+        model = path.rsplit("/", 1)[-1].split(":", 1)[0]
+    else:
+        model = request["model"]
     result = {
         "analysis": {
             "role": "Backend Engineer",
@@ -72,15 +76,18 @@ def _resume_response(path, request):
             "requirement_signals": [{"requirement": "Python", "groups": [["Python"]]}],
         },
         "resume": {
-            "headline": f"Backend Engineer · {request['model']}",
+            "headline": f"Backend Engineer · {model}",
             "sections": [{"heading": "Experience", "paragraphs": ["Built Python APIs using GitHub Actions."]}],
         },
         "coverage": [{"requirement": "Python", "status": "strong", "evidence": "Built Python APIs."}],
     }
     content = json.dumps(result)
-    envelope = {"content": [{"type": "text", "text": content}]} if path == "/messages" else {
-        "choices": [{"message": {"content": content}}]
-    }
+    if path == "/messages":
+        envelope = {"content": [{"type": "text", "text": content}]}
+    elif ":generateContent" in path:
+        envelope = {"candidates": [{"content": {"parts": [{"text": content}]}}]}
+    else:
+        envelope = {"choices": [{"message": {"content": content}}]}
     return 200, envelope
 
 
@@ -211,3 +218,54 @@ def test_cli_returns_failure_when_no_pdf_can_be_rendered(tmp_path, local_provide
     assert len(requests) == 1
     assert "Tectonic is not installed" in run.stderr and "No PDF was generated" in run.stderr
     assert not run.stdout and not list(tmp_path.rglob("*.pdf"))
+
+
+@needs_tectonic
+def test_cli_role_mode_with_gemini_synthesizes_brief_and_renders_pdf(tmp_path, local_provider):
+    def reply(path, request):
+        user_text = request["contents"][0]["parts"][0]["text"]
+        if "Role: Backend Developer" in user_text:
+            brief = {
+                "role": "Backend Developer",
+                "summary": "Build Python APIs.",
+                "must_have": ["Python"],
+                "nice_to_have": ["GitHub Actions"],
+                "keywords": ["Python", "GitHub Actions"],
+            }
+            return 200, {"candidates": [{"content": {"parts": [{"text": json.dumps(brief)}]}}]}
+        return _resume_response(path, request)
+
+    url, requests = local_provider(reply)
+    run = _build(
+        tmp_path, url, "--role", "Backend Developer", "--market", "LATAM hybrid",
+        "--template", "corporate", "--provider", "gemini", posting="", providers=("gemini",),
+    )
+    assert run.returncode == 0, run.stderr
+    assert len(requests) == 2
+    assert all(":generateContent" in path for path, _ in requests)
+    pdf = next((tmp_path / "output").rglob("*.pdf"))
+    text = "".join(page.extract_text() for page in PdfReader(pdf).pages)
+    assert "Ana Torres" in text and "private@example.test" in text
+    assert not (tmp_path / "config/cvelio/history.jsonl").exists()
+    builds = [json.loads(line) for line in (tmp_path / "output/.cvelio-builds.jsonl").read_text().splitlines()]
+    assert builds[0]["source"] == "synthetic" and builds[0]["brief_provider"] == "gemini"
+
+
+def test_cli_init_show_templates_and_doctor_subcommands(tmp_path):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CVELIO_")}
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "config")
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+        env.pop(name, None)
+
+    tpl = subprocess.run([sys.executable, "-m", "cvelio", "templates"], cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert tpl.returncode == 0 and "corporate" in tpl.stdout and "(default)" in tpl.stdout
+
+    init = subprocess.run([sys.executable, "-m", "cvelio", "init"], input="", cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert init.returncode == 0 and (tmp_path / "config/cvelio/profile.yaml").is_file()
+
+    show = subprocess.run([sys.executable, "-m", "cvelio", "show"], cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert show.returncode == 0 and "profile.yaml" in show.stdout
+
+    # Skeleton profile + no keys -> doctor reports MISSING and exits 1
+    doc = subprocess.run([sys.executable, "-m", "cvelio", "doctor"], cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert doc.returncode == 1 and "MISSING" in doc.stdout

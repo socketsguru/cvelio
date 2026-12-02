@@ -29,8 +29,6 @@ PROVIDERS = {
         Provider("anthropic", "ANTHROPIC_API_KEY", "claude-opus-5-5", "https://api.anthropic.com/v1", "ANTHROPIC_BASE_URL"),
         Provider("gemini", "GEMINI_API_KEY", "gemini-3.8-flash", "https://generativelanguage.googleapis.com/v1beta/models", "GEMINI_BASE_URL"),
         Provider("openrouter", "OPENROUTER_API_KEY", "~openai/gpt-terra-latest", "https://openrouter.ai/api/v1", "OPENROUTER_BASE_URL"),
-        # Any OpenAI-compatible endpoint, including local ones such as Ollama.
-        Provider("openai", "OPENAI_API_KEY", None, "https://api.openai.com/v1", "OPENAI_BASE_URL"),
     )
 }
 
@@ -41,7 +39,7 @@ def api_key(p: Provider) -> str:
 
 def _available(p: Provider) -> bool:
     config.load()
-    return bool(api_key(p)) or (p.name == "openai" and bool(os.getenv(p.base_env)))
+    return bool(api_key(p))
 
 
 def available() -> list[Provider]:
@@ -75,7 +73,7 @@ def pick_model(provider: Provider, model: str | None = None) -> str:
     return model
 
 
-def _post(url: str, headers: dict, payload: dict) -> dict:
+def _post(url: str, headers: dict, payload: dict, *, allow_list: bool = False):
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json", **headers}
     )
@@ -83,7 +81,8 @@ def _post(url: str, headers: dict, payload: dict) -> dict:
         try:
             with urllib.request.urlopen(request, timeout=300) as response:
                 data = json.load(response)
-                if not isinstance(data, dict):
+                expected = (dict, list) if allow_list else dict
+                if not isinstance(data, expected):
                     raise LLMError("The provider response was not a JSON object.")
                 return data
         except urllib.error.HTTPError as error:
@@ -129,7 +128,7 @@ def complete(system: str, user: str, provider: Provider, model: str) -> str:
         return "".join(part["text"] for part in parts if "text" in part and not part.get("thought"))
     data = _post(
         base + "/chat/completions",
-        {"Authorization": "Bearer " + key} if key else {},
+        {"Authorization": "Bearer " + key},
         {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
     )
     return data["choices"][0]["message"]["content"] or ""
