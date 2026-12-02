@@ -77,9 +77,12 @@ def markdown(result: dict, checks: dict, meta: dict) -> str:
                   "rewordings; make sure none is a claim you cannot back up.", "",
                   "- " + ", ".join(checks["unverified"])]
     if checks["added"]:
-        lines += ["", "## Added beyond your profile", "",
-                  "Your profile does not state these. They were added under the gap-filling level "
-                  "you chose. Remove any you could not discuss in an interview, or build with FILL=0.", ""]
+        if result.get("policy") in ("strict", "adjacent"):
+            lines += ["", "## Excluded claims", "", "The model proposed these claims and the CV omits them.", ""]
+        else:
+            lines += ["", "## Added beyond your profile", "",
+                      "Your profile does not state these. They were added under the gap-filling level "
+                      "you chose. Remove any you could not discuss in an interview, or build with FILL=0.", ""]
         lines += [f"- **{a['claim']}**: {a['basis'] or 'no basis given'}" for a in checks["added"]]
     gaps = [c["requirement"] for c in result["coverage"] if c["status"] == "gap"]
     if gaps:

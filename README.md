@@ -92,7 +92,7 @@ If `COMPANY=` is not passed, Cvelio prompts for the company name on the terminal
 | `TEMPLATE` | `corporate`, `engineering`, or `academic` | all three |
 | `PROVIDER` | Model provider: `anthropic`, `gemini`, or `openrouter` (uses default model) | random per template |
 | `MODEL` | Optional override for the provider's default model (rarely needed) | provider default |
-| `FILL` | Gap-filling policy from `0` to `1` (see below) | `0.5` |
+| `FILL` | Gap-filling policy from `0` to `1` (see below) | `0.8` |
 | `FORCE=1` | Omit the watermark even when `FILL > 0.8` (80%) | off |
 | `LANGUAGE` | Language of the resume (e.g. `Spanish`) | `English` |
 | `PAGES` | Target length (`1` or `2`) | template default |
@@ -104,7 +104,7 @@ If `COMPANY=` is not passed, Cvelio prompts for the company name on the terminal
 | `FILL` | Policy | What it does |
 | --- | --- | --- |
 | `0` | strict | Adds nothing outside your profile and evidence. |
-| `0.5` | adjacent | May list up to 5 close sibling technologies under a separate "Familiar with" group. |
+| `0.25–0.8` | adjacent | Highlights demonstrated transferable experience. When a related tool is applicable, the CV names the tool actually used and what it achieved. The fit assessment marks specific missing requirements with supported equivalents as partial. |
 | `1` | aspirational | Drafts a full aspirational resume adding missing skills to summary and bullets. |
 
 Whenever `FILL` exceeds **`0.8` (80% Pareto threshold**, configurable via `watermark_fill` in `~/.config/cvelio/config.yaml`), generated PDFs carry a `DRAFT / UNVERIFIED CLAIMS` watermark so unverified drafts are not sent by accident. Pass **`FORCE=1`** (`pbpaste | make cv FILL=1 FORCE=1`) to remove the watermark after reviewing the terminal summary. Employers, job titles, dates, degrees, certifications, and numbers always come strictly from your profile.

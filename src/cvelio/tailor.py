@@ -1,10 +1,16 @@
 """Ask the model for a resume aimed at one job posting, and validate what comes back."""
 import datetime
 
+from . import report
 from .llm import LLMError, Provider, complete_json
 from .templates import Template
 
 WORDS = {1: "360 to 440", 2: "650 to 850"}
+DEFAULT_FILL = 0.8
+SKILLS_WORDING = (
+    'Never use "Familiar with" or its translations in the resume. Describe the tools used and '
+    'the work they supported, using direct language. Group skills by the work they enable.'
+)
 
 SYSTEM = """You write a resume aimed at one specific job posting.
 
@@ -45,7 +51,8 @@ in that order.
 
 4. "added": every claim in the resume that the PROFILE does not support, as allowed by the
    GAP POLICY in STYLE. [{"claim": the skill or statement, "basis": why it is plausible, naming
-   the related experience}]. An empty list when nothing was added. Never leave an added claim
+   the related experience}]. Put qualifications in "basis" and keep "claim" to the name or
+   statement itself. An empty list when nothing was added. Never leave an added claim
    out of this list: the candidate must know exactly what they would have to defend.
 
 Aiming the resume at the job
@@ -110,16 +117,14 @@ Writing
 GAP_POLICIES = {
     "strict": "GAP POLICY: strict. Add nothing that the profile does not support. \"added\" is an empty list.",
     "adjacent": (
-        "GAP POLICY: adjacent. When the posting asks for a technology the profile lacks, and the "
-        "profile shows solid, repeated use of its close siblings (same category and purpose: "
-        "React, Vue or Svelte for Angular; PostgreSQL for MySQL; GitHub Actions or GitLab CI for "
-        "Jenkins; Terraform for CloudFormation), you may list it in one extra Skills group, "
-        "placed last and labelled \"Familiar with\" (translated to the resume's language). At "
-        "most five items. Keep them out of the headline, the summary and every experience "
-        "bullet, and never present them as experience. This does not apply to skills from "
-        "another discipline (statistics, people management, design), to domain knowledge, or to "
-        "credentials. In coverage, such a requirement is \"partial\" with the sibling as "
-        "evidence. List each one in \"added\"."
+        "GAP POLICY: adjacent. Show transferable experience using the tools and practices the "
+        "profile supports. When the profile shows a close equivalent for a missing requirement, "
+        "describe the outcome and the actual tool used. For example, for Jenkins, write "
+        "'Automated deployments with GitHub Actions' when the profile supports that work. "
+        "Keep unsupported products and skills out of the resume. In coverage, mark a required "
+        "product with a close equivalent as partial and cite the actual experience. If the "
+        "posting accepts either tool, the demonstrated one can satisfy the requirement. "
+        "Use an empty added list."
     ),
     "free": (
         "GAP POLICY: aspirational draft. The candidate asked to see what a winning profile for "
@@ -206,7 +211,7 @@ def synthesize_job(role: str, market: str, lang: str, provider: Provider, model:
 
 
 def tailor(profile_text: str, job: str, template: Template, provider: Provider, model: str,
-           lang: str = "English", pages: int | None = None, fill: float = 0.5,
+           lang: str = "English", pages: int | None = None, fill: float = DEFAULT_FILL,
            voice: str = "implied", gender: str = "") -> dict:
     pages = pages or template.pages
     policy = gap_policy(fill)
@@ -222,51 +227,41 @@ def tailor(profile_text: str, job: str, template: Template, provider: Provider, 
         "resume is right when the profile has less to say. Never pad.\n"
         f"Language: write every part of the resume, including section headings, in {lang}. "
         "Write the analysis and coverage in the same language.\n"
-        f"{VOICES[voice]} {grammar}\n{GAP_POLICIES[policy]}"
+        f"{VOICES[voice]} {grammar}\n{SKILLS_WORDING}\n{GAP_POLICIES[policy]}"
     )
     user = f"<PROFILE>\n{profile_text}\n</PROFILE>\n\n<JOB>\n{job}\n</JOB>\n\n<STYLE>\n{style}\n</STYLE>"
     result = normalize(complete_json(SYSTEM, user, provider, model), anonymous=True)
-    if policy == "strict":
-        result["added"] = []
-    elif policy == "adjacent":
-        fence_additions(result, lang)
     result["policy"] = policy
+    enforce_skills_wording(result)
     return result
 
 
-FAMILIAR = {"english": "Familiar with", "spanish": "Familiaridad con", "portuguese": "Familiaridade com",
-            "french": "Notions de", "german": "Grundkenntnisse in"}
+WEAK_SKILLS_WORDING = (
+    "Familiar with", "Familiarity with", "Familiaridad con", "Familiar con", "Familiarizado con",
+    "Familiarizada con", "Familiaridade com", "Notions de", "Grundkenntnisse in",
+)
 
 
-def fence_additions(result: dict, lang: str = "English") -> None:
-    """Enforce the 'adjacent' policy in code, because not every model obeys it.
-
-    Skills the model declared as added are pulled out of the regular skill groups and put
-    in one final 'Familiar with' group, five at most. An addition that also slipped into
-    the summary or a bullet cannot be fixed safely here, so it is flagged for the report.
-    Every declared addition stays in the report, whether or not it was found in the text.
-    """
-    claims = {a["claim"].lower(): a for a in result["added"]}
-    if not claims:
-        return
-    moved, home = [], None
-    for section in result["resume"]["sections"]:
-        if not section["skills"]:
-            continue
-        home = section
+def enforce_skills_wording(result: dict) -> None:
+    """Drop weak skills lists and reject declared unsupported claims embedded in prose."""
+    resume = result["resume"]
+    claims = [item["claim"] for item in result["added"]] if result.get("policy") != "free" else []
+    disallowed = (*WEAK_SKILLS_WORDING, *claims)
+    for section in resume["sections"]:
+        groups = []
         for group in section["skills"]:
-            moved += [i for i in group["items"] if i.lower() in claims]
-            group["items"] = [i for i in group["items"] if i.lower() not in claims]
-        section["skills"] = [g for g in section["skills"] if g["items"]]
-    moved = list(dict.fromkeys(moved))[:5]
-    if home is not None and moved:
-        home["skills"].append({"label": FAMILIAR.get(lang.strip().lower(), FAMILIAR["english"]), "items": moved})
-    prose = " ".join(p for s in result["resume"]["sections"] for p in s["paragraphs"] +
-                     [b for e in s["entries"] for b in e["bullets"]]).lower() + " " + result["resume"]["headline"].lower()
-    for key, claim in claims.items():
-        if key in prose:
-            claim["basis"] = (claim["basis"] + " " if claim["basis"] else "") + \
-                "WARNING: this also appears in the summary or a bullet as if it were experience. Check it."
+            if any(report.contains(group["label"], term) for term in WEAK_SKILLS_WORDING):
+                continue
+            items = [item for item in group["items"] if not any(report.contains(item, term) for term in disallowed)]
+            if items:
+                groups.append({**group, "items": items})
+        section["skills"] = groups
+    resume["sections"] = [
+        section for section in resume["sections"] if section["paragraphs"] or section["entries"] or section["skills"]
+    ]
+    text = report.resume_text(resume)
+    if not resume["sections"] or any(report.contains(text, term) for term in disallowed):
+        raise LLMError("The model returned weak skills wording or unsupported claims in the resume.")
 
 
 SHORTEN = """You shorten a resume that came out too long for its page count.
@@ -275,7 +270,7 @@ Cut what matters least for that job: drop or merge the weakest bullets in the le
 roles first, remove skills the job does not care about, then tighten wording. Keep every
 role with its employer, title and dates, and keep the bullets that prove the must-haves.
 Do not add facts, and do not change the language or the voice. Return only the resume as one JSON object in
-exactly the same shape."""
+exactly the same shape. """ + SKILLS_WORDING
 
 
 def shorten(result: dict, words: int, provider: Provider, model: str) -> dict:
@@ -287,7 +282,9 @@ def shorten(result: dict, words: int, provider: Provider, model: str) -> dict:
             f"<ANALYSIS>\n{json.dumps(result['analysis'], ensure_ascii=False)}\n</ANALYSIS>\n\n"
             f"Word target: at most {words} words in total.")
     revised = normalize({**result, "resume": complete_json(SHORTEN, user, provider, model)}, anonymous=True)
-    return {**result, "resume": revised["resume"]}
+    shortened = {**result, "resume": revised["resume"]}
+    enforce_skills_wording(shortened)
+    return shortened
 
 
 def _text(value) -> str:

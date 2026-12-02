@@ -11,7 +11,7 @@ import yaml
 from cvelio import cli, config, enrich, history, profile, render, report
 from cvelio.cli import cmd_show, parser, slug
 from cvelio.llm import PROVIDERS, LLMError, pick_model
-from cvelio.tailor import fence_additions, format_synthesized_job, gap_policy, normalize, synthesize_job
+from cvelio.tailor import format_synthesized_job, gap_policy, normalize, shorten, synthesize_job, tailor
 from cvelio.templates import TEMPLATES
 
 SAMPLE_PROFILE = """\
@@ -95,6 +95,7 @@ def test_build_versions_existing_filename_with_new_posting_title(monkeypatch, tm
     assert third["published_as"].endswith(f"/{today}-2/{target.name}")
     assert third["sha256"] == hashlib.sha256(b"new PDF").hexdigest()
     assert (third["provider"], third["requested_model"], third["source"]) == ("anthropic", "test", "posting")
+    assert third["fill"] == 0.8
 
 
 def test_publish_pdf_restores_original_if_publication_fails(tmp_path):
@@ -429,14 +430,35 @@ def test_format_synthesized_job_without_market():
     assert text.startswith("QA Engineer\n") and "- Playwright" in text
 
 
-def test_adjacent_additions_are_fenced_into_familiar_with():
-    result = normalize({**RAW, "added": [{"claim": "Rust", "basis": "uses Go"}, {"claim": "CI/CD", "basis": ""},
-                                         {"claim": "Never used anywhere", "basis": ""}]})
-    fence_additions(result, "Spanish")
-    skills = result["resume"]["sections"][2]["skills"]
-    assert skills == [{"label": "Languages", "items": ["Go"]}, {"label": "Familiaridad con", "items": ["Rust"]}]
-    added = {a["claim"]: a["basis"] for a in result["added"]}
-    assert set(added) == {"Rust", "CI/CD", "Never used anywhere"} and "WARNING" in added["CI/CD"] and "WARNING" not in added["Rust"]
+def test_default_tailoring_and_shortening_keep_only_demonstrated_skills(monkeypatch):
+    resume = {**RAW["resume"], "sections": [*RAW["resume"]["sections"], {
+        "heading": "Technical Skills", "skills": [{"label": "Familiaridad con", "items": ["Kafka"]}],
+    }]}
+    responses = iter([{**RAW, "resume": resume, "added": [{"claim": "Rust", "basis": "Uses Go"}]}, resume])
+
+    def complete_json(system, user, provider, model):
+        assert 'Never use "Familiar with"' in system + user
+        return next(responses)
+
+    monkeypatch.setattr("cvelio.tailor.complete_json", complete_json)
+    provider = PROVIDERS["anthropic"]
+    result = tailor(PROFILE, "Backend Engineer", TEMPLATES["corporate"], provider, "test")
+    assert result["policy"] == "adjacent"
+    for revision in (result, shorten(result, 400, provider, "test")):
+        assert revision["resume"]["sections"][-1]["skills"] == [{"label": "Languages", "items": ["Go"]}]
+        assert "Kafka" not in report.resume_text(revision["resume"])
+        assert revision["added"] == [{"claim": "Rust", "basis": "Uses Go"}]
+        checks = report.check(revision, PROFILE)
+        assert "## Excluded claims" in report.markdown(
+            revision, checks, {"template": "corporate", "provider": "anthropic", "model": "test", "pages": 1}
+        )
+
+
+def test_tailoring_rejects_weak_claims_in_prose(monkeypatch):
+    resume = {**RAW["resume"], "headline": "Engineer familiar with Rust"}
+    monkeypatch.setattr("cvelio.tailor.complete_json", lambda *args: {**RAW, "resume": resume})
+    with pytest.raises(LLMError, match="weak skills wording"):
+        tailor(PROFILE, "Backend Engineer", TEMPLATES["corporate"], PROVIDERS["anthropic"], "test")
 
 
 def test_model_precedence(monkeypatch, tmp_path):

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import __version__, config, enrich, history, profile, render, report
 from .llm import PROVIDERS, LLMError, available, pick_model, pick_provider
-from .tailor import gap_policy, shorten, synthesize_job, tailor
+from .tailor import DEFAULT_FILL, gap_policy, shorten, synthesize_job, tailor
 from .templates import DEFAULT_TEMPLATE, TEMPLATES
 
 
@@ -313,7 +313,8 @@ def cmd_build(args) -> None:
         declared = f" ({len(added_keywords)} match declared additions)" if added_keywords else ""
         say(f"    Keywords    {len(checks['covered'])}/{total} from the posting{declared}")
         if checks["added"]:
-            say(f"    Added       {len(checks['added'])} claim(s) beyond profile: {', '.join(a['claim'] for a in checks['added'])[:110]}")
+            label = "Added" if policy == "free" else "Excluded"
+            say(f"    {label:<12}{len(checks['added'])} claim(s) beyond profile: {', '.join(a['claim'] for a in checks['added'])[:110]}")
         gaps = [c["requirement"] for c in result["coverage"] if c["status"] == "gap"]
         if gaps:
             say(f"    Gaps        {', '.join(gaps)[:110]}")
@@ -437,9 +438,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--file-role", help="role to use in the PDF filename, independent of the posting title")
     p.add_argument("--market", help="target market, location, or work mode for --role (e.g. 'LATAM hybrid', 'US Remote')")
     p.add_argument("-t", "--template", choices=list(TEMPLATES), help="build only this style (see: cvelio templates)")
-    p.add_argument("--fill", type=fill_level, default=0.5, metavar="0..1",
-                   help="how freely to fill gaps: 0 adds nothing, up to 0.8 lists closely related technologies as "
-                        "'Familiar with', above 0.8 (80%% Pareto threshold) drafts an aspirational resume with watermark")
+    p.add_argument("--fill", type=fill_level, default=DEFAULT_FILL, metavar="0..1",
+                   help="gap policy: 0 is strict, 0.8 (default) highlights demonstrated transferable experience, "
+                        "and above 0.8 drafts an aspirational resume with watermark")
     p.add_argument("--force", action="store_true", help="above watermark_fill: omit the watermark")
     p.add_argument("--lang", default="English", help="language of the resume (default: English)")
     p.add_argument("--pages", type=int, choices=[1, 2], help="target length (default: the template's)")
