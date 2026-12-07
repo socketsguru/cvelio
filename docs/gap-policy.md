@@ -33,10 +33,9 @@ pbpaste | make cv FILL=1 FORCE=1
 
 At the end of every build, Cvelio extracts the real text from each compiled PDF (`pypdf`) and evaluates all completed variants locally against the same posting — **with no extra LLM call**:
 
-- **ATS terms**: posting keywords found literally (whole-term, case-insensitive, plural-tolerant) in the final PDF text.
-- **Backed terms**: the subset of ATS terms also present in your profile/evidence and not listed as an unverified addition.
-- **In examples**: backed terms demonstrated inside summary paragraphs or experience bullets (not just listed in a skills block).
-- **Requirements**: complete (`2 pts`) and partial (`1 pt`) matches across must-have requirement signal groups grounded in the posting.
+- **Backed** counts posting terms found in both the PDF and the profile or evidence. The comparison matches whole terms, ignores case, tolerates plurals, and excludes declared additions.
+- **Examples** counts backed terms in summary paragraphs or experience bullets.
+- **Reqs** counts complete (`2 pts`) and partial (`1 pt`) must-have matches. `+N` shows the number of partial matches.
 
 ### Scoring weights
 
@@ -46,6 +45,8 @@ When both tracked requirements and posting keywords are present:
 - **20%** backed posting terms
 - **10%** backed terms used inside examples (summary or bullets)
 
-If either requirements or keywords are absent from the source, weights renormalize cleanly over the available criteria. When multiple PDFs succeed, Cvelio prints the **Recommended** and **Lowest match** variants (or notes a tie) with concrete reasons.
+If either requirements or keywords are absent, the remaining weights are rescaled. **Profile evidence ceiling** is the best Match possible under those text checks if the CV includes every backed term in examples. **Evidence used** divides the Match by that ceiling. The comparison highlights the highest-scoring templates and shows which requirements have unused evidence in the CV or need more evidence in the profile.
+
+`FILL` sets the writing policy independently of both scores.
 
 > Scores measure deterministic text alignment between your PDF, profile, and posting. They do not estimate ATS-pass or interview probabilities.

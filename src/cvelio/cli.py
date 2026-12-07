@@ -37,6 +37,14 @@ def slug(text: str, fallback: str = "resume") -> str:
     return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:60].strip("-") or fallback
 
 
+def role_without_market(role: str, market: str) -> str:
+    if not market:
+        return role
+    suffix = r"\s+".join(re.escape(part) for part in market.split())
+    return re.sub(rf"\s*(?:\(\s*{suffix}\s*\)|(?:[,|–—-]\s*|\s+){suffix})$",
+                  "", role, flags=re.IGNORECASE).strip() or role
+
+
 def profile_path(args) -> Path:
     return Path(args.profile).expanduser() if args.profile else profile.default_path()
 
@@ -215,21 +223,26 @@ def cmd_build(args) -> None:
     company_input = (args.company or os.getenv("COMPANY") or "").strip()
     variants = plan(args)
 
-    if role_input:
+    prompt = "Paste the job posting. To finish, type EOF on a line of its own and press Enter."
+    job = read_pasted_block(prompt) if not role_input or not sys.stdin.isatty() else ""
+    synthetic = not job and bool(role_input)
+    color = sys.stderr.isatty() and not os.getenv("NO_COLOR") and os.getenv("TERM") != "dumb"
+
+    def paint(text: str, code: str) -> str:
+        return report.styled(text, code, color=color)
+
+    if synthetic:
         prior = history.match(role_input)
         year = datetime.date.today().year
         if prior["matched_count"]:
-            say(f"Building role brief for '{role_input}' ({market_input or 'general'}, {year}) "
-                f"from {prior['matched_count']} saved posting(s)...")
+            say(f"Building {year} role brief from {prior['matched_count']} saved posting(s)…")
         else:
-            say(f"No saved postings match '{role_input}'; synthesizing {year} market brief "
-                f"({market_input or 'general'})...")
+            say(f"Building {year} role brief · {market_input or 'Global / Remote'} · No saved postings")
         synth_provider, synth_model = variants[0][1], variants[0][2]
         job = synthesize_job(role_input, market_input, args.lang, synth_provider, synth_model, prior)
         if not company_input:
             company_input = ask_tty("Target company folder (Enter for 'general')", "general")
     else:
-        job = read_pasted_block("Paste the job posting. To finish, type EOF on a line of its own and press Enter.")
         if not job:
             raise SystemExit("The job posting is empty.")
         if not company_input:
@@ -238,9 +251,10 @@ def cmd_build(args) -> None:
     watermark = args.fill > config.watermark_fill() and not args.force
     voice = settings.get("voice") if settings.get("voice") in config.VOICES else "implied"
 
-    say(f"Writing {len(variants)} resume{'s' if len(variants) > 1 else ''} (gap filling: {policy}):")
-    for template, provider, model in variants:
-        say(f"  {template.name:<12} {provider.name} ({model})")
+    policy_label = {"strict": "Profile facts only", "adjacent": "Transferable experience", "free": "Aspirational draft"}
+    source = "Role brief" if synthetic else "Job posting"
+    say(paint(f"Building {len(variants)} CV{'s' if len(variants) > 1 else ''}", "1;36")
+        + f" · {source} · FILL={args.fill:g} ({policy_label[policy]})")
 
     def write(variant):
         template, provider, model = variant
@@ -256,37 +270,41 @@ def cmd_build(args) -> None:
     first = next((r for r in results if isinstance(r, dict)), None)
     if first is None:
         raise LLMError("; ".join(f"{v[1].name}: {r}" for v, r in zip(variants, results)))
-    if not role_input:
+    if not synthetic:
         history.record(first["analysis"], company=company_input or first["analysis"]["company"], market=market_input)
-    company_dir = slug(company_input or first["analysis"]["company"], fallback="general" if role_input else "application")
+    company = company_input or first["analysis"]["company"]
+    company_dir = slug(company, fallback="general" if synthetic else "application")
+    inferred_role = next((result["analysis"]["role"] for result in results
+                          if isinstance(result, dict) and result["analysis"]["role"]), "")
+    role = role_without_market(role_input or inferred_role, market_input)
+    name_slug = slug(identity["name"], fallback="resume")
+    role_slug = slug(args.file_role or role, fallback="")
+    filename = f"{name_slug}-{role_slug}.pdf" if role_slug else f"{name_slug}.pdf"
     output = Path(args.out)
     completed = []
 
-    say()
     for (template, provider, model), result in zip(variants, results):
         if not isinstance(result, dict):
-            say(f"  {template.name} · {provider.name}: failed ({result})\n")
+            say(f"  {paint('Failed', '1;31')} · {template.name} · {provider.name} ({result})")
             continue
         pages = args.pages or template.pages
-        name_slug = slug(identity["name"], fallback="resume")
-        role_slug = slug(args.file_role or result["analysis"]["role"] or role_input, fallback="")
-        filename = f"{name_slug}-{role_slug}.pdf" if role_slug else f"{name_slug}.pdf"
         pdf = output / company_dir / template.name / filename
         try:
             pdf.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=pdf.parent, prefix=".cvelio-") as temporary:
                 staged = Path(temporary) / filename
                 built = render.build_pdf({**result["resume"], **identity}, template, staged, "letter", pages, watermark)
+                if not built.fits:
+                    say(f"  {paint('Trimming', '33')} · {template.name} · target {pages} page{'s' if pages > 1 else ''}")
                 for keep in (0.92, 0.8):  # models rarely cut enough the first time
                     if built.fits:
                         break
-                    say(f"  {template.name}: too long for {pages} clean page{'s' if pages > 1 else ''}; trimming...")
                     result = shorten(result, int(built.room * keep), provider, model)
                     built = render.build_pdf({**result["resume"], **identity}, template, staged, "letter", pages, watermark)
                 digest = hashlib.sha256(staged.read_bytes()).hexdigest()
                 pdf = render.publish_pdf(staged, pdf)
         except (LLMError, OSError, RuntimeError) as error:
-            say(f"  {template.name} · {provider.name}: failed ({error})\n")
+            say(f"  {paint('Failed', '1;31')} · {template.name} · {provider.name} ({error})")
             continue
         completed.append(report.ComparisonResume(template.name, pdf, built.text, result))
         provenance = {
@@ -295,46 +313,41 @@ def cmd_build(args) -> None:
             "provider": provider.name,
             "requested_model": model,
             "template": template.name,
-            "source": "synthetic" if role_input else "posting",
+            "source": "synthetic" if synthetic else "posting",
             "language": args.lang,
             "fill": args.fill,
         }
-        if role_input:
+        if synthetic:
             provenance.update(brief_provider=synth_provider.name, brief_requested_model=synth_model)
         try:
             history.record_build(output, provenance)
         except OSError as error:
             say(f"  Could not record model provenance for {pdf.name}: {error}")
-        say(f"  {template.name} · {provider.name} ({model}) · {built.pages} page{'s' if built.pages > 1 else ''}")
-        say(f"    Role        {result['analysis']['role']}" + (f" at {company_input or result['analysis']['company']}" if (company_input or result["analysis"]["company"]) else ""))
+        length = f"{built.pages} page{'s' if built.pages != 1 else ''}"
+        if built.pages > pages:
+            length += paint(f" (target {pages})", "33")
+        say(f"  {paint(template.name, '1')} · {length} · {provider.name} ({model})")
         if result["added"]:
             label = "Added" if policy == "free" else "Excluded"
-            say(f"    {label:<12}{len(result['added'])} claim(s) beyond profile: {', '.join(a['claim'] for a in result['added'])[:110]}")
-        if built.pages > pages:
-            say(f"    Length      {built.pages} pages, target was {pages}")
-        print(pdf, flush=True)
-        say()
+            say(f"    {paint(label, '33')} {len(result['added'])} claim(s) beyond profile: "
+                f"{', '.join(a['claim'] for a in result['added'])[:110]}")
+        if not sys.stdout.isatty():
+            print(pdf, flush=True)
     if not completed:
         raise LLMError("No PDF was generated. See the errors above.")
     if watermark:
-        say(f"These are aspirational drafts (FILL > {config.watermark_fill():g}): watermarked so they are not\n"
-            "sent by mistake. Pass FORCE=1 to omit the watermark.\n")
-    if len(variants) > 1:
-        comp_flag = f" COMPANY=\"{company_input}\"" if company_input else ""
-        file_flag = f' FILE_ROLE="{args.file_role}"' if args.file_role else ""
-        if role_input:
-            mkt_flag = f" MARKET=\"{market_input}\"" if market_input else ""
-            say(f"Like one? Build just that style: make cv ROLE=\"{role_input}\"{mkt_flag}{comp_flag}{file_flag} TEMPLATE=<template> PROVIDER=<provider>")
-        else:
-            say(f"Like one? Build just that style: pbpaste | make cv TEMPLATE=<template> PROVIDER=<provider>{comp_flag}{file_flag}")
-        say()
-    company = company_input or first["analysis"]["company"]
-    role = first["analysis"]["role"] or role_input or "Target role"
-    target = f"{role} at {company}" if company else role
-    summary = report.comparison(completed, job, profile_text, target, synthetic=bool(role_input),
-                                draft=watermark or policy == "free")
+        say(paint("  Draft watermark applied · Pass FORCE=1 to omit it", "33"))
+    target = role or "Target role"
+    if company:
+        target += f" at {company}"
+    summary = report.comparison(completed, job, profile_text, target, synthetic=synthetic,
+                                draft=watermark or policy == "free", color=color)
     if summary:
-        say(summary)
+        say(f"\n{summary}")
+    if sys.stdout.isatty():
+        say("\n" + paint("PDFs", "1;36"))
+        for item in completed:
+            print(item.path, flush=True)
 
 
 def cmd_show(args) -> None:
@@ -436,7 +449,7 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("build", parents=[common], help="write resumes from stdin, clipboard, or a role title",
                        description="Write PDF resumes aimed at one job posting (stdin) or a generic role title (--role).")
     p.add_argument("-c", "--company", help="target company name for the output folder")
-    p.add_argument("--role", help="target role title when no posting is pasted (e.g. 'Backend Developer')")
+    p.add_argument("--role", help="target role title and PDF filename; synthesizes a brief if stdin has no posting")
     p.add_argument("--file-role", help="role to use in the PDF filename, independent of the posting title")
     p.add_argument("--market", help="target market, location, or work mode for --role (e.g. 'LATAM hybrid', 'US Remote')")
     p.add_argument("-t", "--template", choices=list(TEMPLATES), help="build only this style (see: cvelio templates)")

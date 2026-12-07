@@ -58,7 +58,7 @@ make cv ROLE="Senior Backend Engineer" MARKET="LATAM hybrid" LANGUAGE=Spanish
 | `make init` | Set voice, gender, key storage (`.env` / AWS SSM), and build `profile.yaml` |
 | `make enrich` | Refresh GitHub (user + orgs, metadata/READMEs only) and LinkedIn evidence |
 | `pbpaste \| make cv` | Build all 3 LaTeX PDF templates into `output/<company>/<template>/` |
-| `make cv ROLE="..."` | Synthesize a role brief from `history.jsonl` + market context |
+| `make cv ROLE="..."` | Set the filename title and, without a piped posting, synthesize a role brief |
 | `make show` | Inspect exact paths of profile, evidence, and saved history (`FULL=1` dumps all) |
 | `make templates` | List available LaTeX styles (`corporate`, `engineering`, `academic`) |
 | `make doctor` | Verify Tectonic, profile validity, settings, and configured API keys |

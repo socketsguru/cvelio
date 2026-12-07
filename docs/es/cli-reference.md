@@ -24,8 +24,8 @@ description: Referencia completa de comandos Makefile, subcomandos cvelio, bande
 | Variable Make | Bandera CLI | Por defecto | Descripción |
 | --- | --- | --- | --- |
 | `COMPANY` | `-c`, `--company` | solicitado / inferido | Carpeta destino dentro de `output/` |
-| `ROLE` | `--role` | ninguno | Título del puesto cuando no se pega una vacante |
-| `FILE_ROLE` | `--file-role` | rol del análisis | Sobrescribe el rol usado en el nombre del PDF |
+| `ROLE` | `--role` | ninguno | Título para el nombre del PDF. Si no se pega una vacante, se usa para sintetizar un brief. |
+| `FILE_ROLE` | `--file-role` | `ROLE` o título inferido | Sobrescribe el puesto en el nombre del PDF |
 | `MARKET` | `--market` | `Global / Remote` | Región, ciudad o modalidad para `ROLE=` |
 | `TEMPLATE` | `-t`, `--template` | las 3 | `corporate`, `engineering` o `academic` |
 | `PROVIDER` | `--provider` | aleatorio disponible | `anthropic`, `gemini` u `openrouter` |
@@ -36,6 +36,8 @@ description: Referencia completa de comandos Makefile, subcomandos cvelio, bande
 | `PAGES` | `--pages` | defecto de plantilla (`2`) | Extensión objetivo (`1` o `2`) |
 | `OUT` | `-o`, `--out` | `./output` | Directorio raíz de salida |
 | `PROFILE` | `--profile` | `~/.config/cvelio/profile.yaml` | Ruta alternativa a `profile.yaml` |
+
+La vacante enviada por stdin tiene prioridad sobre el brief, incluso si se indica `ROLE`. El nombre del PDF omite el sufijo de `MARKET` salvo que lo incluyas explícitamente en `FILE_ROLE`.
 
 ## Variables de entorno
 

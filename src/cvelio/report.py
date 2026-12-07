@@ -34,6 +34,10 @@ class ComparisonResume:
     result: dict
 
 
+def styled(text: str, code: str, *, color: bool) -> str:
+    return f"\033[{code}m{text}\033[0m" if color else text
+
+
 def _requirement_rules(analysis: dict, posting: str) -> dict:
     """Keep measurable must-haves whose groups can all be traced to the posting."""
     must_have = {term.casefold() for term in analysis["must_have"]}
@@ -61,7 +65,7 @@ def _requirement_points(rules: dict, matches) -> dict[str, int]:
 
 
 def comparison(resumes: list[ComparisonResume], posting: str, profile: str, target: str, *,
-               synthetic: bool = False, draft: bool = False) -> str:
+               synthetic: bool = False, draft: bool = False, color: bool = False) -> str:
     """Compare completed PDFs against shared text signals, with no additional model call."""
     if not resumes:
         return ""
@@ -77,80 +81,88 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
     required = len(rules)
     source = "role brief" if synthetic else "job posting"
     title = "Draft comparison" if draft else "CV comparison"
-    lines = [f"{title} · {target} ({source})"]
-
-    def ratio(numerator, denominator):
-        return f"{numerator}/{denominator} ({numerator / denominator:.0%})" if denominator else "n/a"
+    lines = [styled(f"{title} · {target} ({source})", "1;36", color=color)]
 
     if not (total or required):
         return "\n".join([*lines, "No comparable keywords or requirements were found in the source."])
 
-    profile_points = _requirement_points(rules, lambda term: contains(profile, term))
+    def backed_by_profile(term):
+        return contains(profile, term)
+
+    profile_points = _requirement_points(rules, backed_by_profile)
     profile_full = sum(points == 2 for points in profile_points.values())
     profile_partial = sum(points == 1 for points in profile_points.values())
-    if required:
-        lines.append(f"Profile evidence · {profile_full}/{required} tracked requirements complete, "
-                     f"{profile_partial} partial")
+    profile_terms = sum(backed_by_profile(term) for term in keywords.values())
+    available_weight = (70 if required else 0) + (30 if total else 0)
+
+    def alignment(points, terms, examples):
+        fit = Fraction(sum(points.values()), 2 * required) if required else 0
+        term_fit = Fraction(terms, total) if total else 0
+        example_fit = Fraction(examples, total) if total else 0
+        return 100 * (70 * fit + 20 * term_fit + 10 * example_fit) / available_weight
+
+    ceiling = alignment(profile_points, profile_terms, profile_terms)
+    profile_detail = f" · {profile_full}/{required} requirements, {profile_partial} partial" if required else ""
     lines += [
-        f"{'Template':<14}{'ATS terms':<15}{'Backed terms':<15}{'In examples':<13}{'Requirements':<18}Match",
+        f"  Profile evidence ceiling {round(ceiling)}/100{profile_detail}",
+        "",
+        styled(f"  {'Template':<14}{'Match':>7}{'Evidence used':>15}{'Reqs':>11}{'Backed':>9}{'Examples':>10}",
+               "1;36", color=color),
     ]
     scores = []
     for resume in resumes:
         additions = [entry["claim"] for entry in resume.result.get("added", [])]
 
         def backed(term):
-            return (contains(resume.text, term) and contains(profile, term)
+            return (contains(resume.text, term) and backed_by_profile(term)
                     and not any(contains(claim, term) or contains(term, claim) for claim in additions))
 
-        covered_terms = [term for term in keywords.values() if contains(resume.text, term)]
-        backed_terms = [term for term in covered_terms if backed(term)]
+        backed_terms = [term for term in keywords.values() if backed(term)]
         sections = resume.result.get("resume", {}).get("sections", [])
         examples = [paragraph for section in sections for paragraph in section["paragraphs"]]
         examples += [bullet for section in sections for entry in section["entries"] for bullet in entry["bullets"]]
         example_terms = [term for term in backed_terms if any(contains(line, term) for line in examples)]
         points = _requirement_points(rules, backed)
-        full = [label for label, value in points.items() if value == 2]
-        partial = sum(value == 1 for value in points.values())
-        uncovered = [label for label, value in points.items() if value < 2]
-        fit = Fraction(sum(points.values()), 2 * required) if required else 0
-        term_fit = Fraction(len(backed_terms), total) if total else 0
-        example_fit = Fraction(len(example_terms), total) if total else 0
-        available_weight = (70 if required else 0) + (30 if total else 0)
-        score = round(100 * (70 * fit + 20 * term_fit + 10 * example_fit) / available_weight)
-        requirements = f"{len(full)}/{required} + {partial} partial" if required else "n/a"
-        scores.append((score, resume, full, uncovered, backed_terms, len(covered_terms), requirements, example_terms))
+        score = alignment(points, len(backed_terms), len(example_terms))
+        scores.append((score, resume.template, points, len(backed_terms), len(example_terms)))
 
-    scores.sort(key=lambda item: item[0], reverse=True)
-    for score, resume, _, _, backed_terms, covered, requirements, examples in scores:
-        lines.append(f"{resume.template:<14}{ratio(covered, total):<15}"
-                     f"{ratio(len(backed_terms), total):<15}{ratio(len(examples), total):<13}"
-                     f"{requirements:<18}{score}/100")
+    scores.sort(key=lambda item: round(item[0]), reverse=True)
+    best = round(scores[0][0])
+    leaders = [name for score, name, *_ in scores if round(score) == best]
+    for score, name, points, backed_count, example_count in scores:
+        used = f"{score / ceiling:.0%}" if ceiling else "—"
+        complete = sum(value == 2 for value in points.values())
+        partial = sum(value == 1 for value in points.values())
+        requirements = f"{complete}/{required}" if required else "—"
+        if partial:
+            requirements += f" +{partial}"
+        backed_label = f"{backed_count}/{total}" if total else "—"
+        example_label = f"{example_count}/{total}" if total else "—"
+        match = f"{round(score)}/100"
+        row = f"  {name:<14}{match:>7}{used:>15}{requirements:>11}{backed_label:>9}{example_label:>10}"
+        lines.append(styled(row, "1;32", color=color and name in leaders))
 
     if len(scores) > 1:
-        high, low = scores[0][0], scores[-1][0]
-        if high == low:
-            lines.append("Tie on the measured criteria.")
-        else:
-            for label, boundary in (("Recommended draft" if draft else "Recommended", high),
-                                    ("Lowest match", low)):
-                group = [item for item in scores if item[0] == boundary]
-                for score, resume, full, uncovered, _, _, _, examples in group:
-                    terms = ", ".join(examples[:3])
-                    reason = ", ".join((full if boundary == high else uncovered)[:2])
-                    details = []
-                    if reason:
-                        details.append(("Shows " if boundary == high else "Incomplete: ") + reason)
-                    if total:
-                        details.append(f"{len(examples)}/{total} backed terms in examples" + (f" ({terms})" if terms else ""))
-                    summary = " · ".join(details)
-                    lines.append(f"{label}{' (tie)' if len(group) > 1 else ''} · {resume.template} · {score}/100"
-                                 + (f" · {summary}" if summary else ""))
-                    lines.append(f"  {resume.path}")
+        label = "Recommended draft" if draft else "Recommended"
+        headline = "Tie on the measured criteria." if len(leaders) == len(scores) else f"{label} · {', '.join(leaders)}"
+        lines += ["", "  " + styled(headline, "1;32", color=color)]
 
-    lines.append("Match uses literal terms in the PDF and profile. Requirements get half credit for partial matches.")
-    if required and total:
-        lines.append("Weights: 70% tracked requirements, 20% backed terms, 10% terms in summary or bullets.")
-    lines.append("Scores measure text alignment. ATS-pass and interview probabilities are unavailable.")
+    missed = {}
+    for _, name, points, _, _ in scores:
+        for label, value in points.items():
+            if value < profile_points[label]:
+                missed.setdefault(label, []).append(name)
+    if missed:
+        lines += ["", "  Available evidence to surface in the CV"]
+        lines.extend(f"    • {label} ({', '.join(names)})" for label, names in missed.items())
+
+    gaps = [label for label, value in profile_points.items() if value < 2]
+    if gaps:
+        lines += ["", "  Profile needs more evidence for"]
+        lines.extend(f"    • {label}" for label in gaps)
+
+    lines += ["", styled("  Match uses literal evidence. In Reqs, +N partials earn half credit each.\n"
+                          "  Evidence used compares Match with your profile's ceiling.", "2", color=color)]
     return "\n".join(lines)
 
 

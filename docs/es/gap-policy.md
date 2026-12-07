@@ -33,10 +33,9 @@ pbpaste | make cv FILL=1 FORCE=1
 
 Al terminar cada ejecución, Cvelio extrae el texto real de cada PDF compilado (`pypdf`) y evalúa localmente todas las variantes contra la misma vacante — **sin ninguna llamada adicional a un LLM**:
 
-- **ATS terms**: palabras clave de la vacante presentes literalmente (término completo, insensible a mayúsculas y tolerante a plurales) en el texto final del PDF.
-- **Backed terms**: subconjunto de términos ATS también respaldados en tu perfil/evidencia y que no figuran como adiciones no verificadas.
-- **In examples**: términos respaldados que aparecen dentro de párrafos de resumen o viñetas de experiencia (no solo en una lista de habilidades).
-- **Requirements**: coincidencias completas (`2 pts`) y parciales (`1 pt`) sobre grupos de señales de requisitos indispensables presentes en la vacante.
+- **Backed** cuenta términos de la vacante que aparecen en el PDF y en el perfil o sus evidencias. La comparación busca términos completos, ignora mayúsculas, admite plurales y excluye adiciones declaradas.
+- **Examples** cuenta términos respaldados que aparecen en el resumen o en viñetas de experiencia.
+- **Reqs** cuenta coincidencias completas (`2 pts`) y parciales (`1 pt`) de requisitos indispensables. `+N` indica cuántas son parciales.
 
 ### Ponderación
 
@@ -46,6 +45,8 @@ Cuando existen tanto requisitos rastreados como palabras clave de la vacante:
 - **20%** términos respaldados de la vacante
 - **10%** términos respaldados usados en ejemplos (resumen o viñetas)
 
-Si falta alguno de los dos criterios en la fuente, los pesos se renormalizan automáticamente. Cuando se compilan varios PDFs, Cvelio imprime las variantes **Recommended** y **Lowest match** (o reporta empate) con motivos concretos.
+Si faltan requisitos o palabras clave, se ajustan los pesos restantes. **Profile evidence ceiling** es el Match máximo que permite la rúbrica si el CV incluye todos los términos respaldados en ejemplos. **Evidence used** divide el Match entre ese máximo. La comparación destaca las plantillas con mayor puntuación e indica qué requisitos tienen evidencia que el CV desaprovechó o necesitan respaldo en el perfil.
+
+`FILL` controla la política de redacción de forma independiente a las dos puntuaciones.
 
 > La puntuación mide alineación textual determinista entre PDF, perfil y vacante. No estima probabilidades de filtro ATS ni de entrevista.

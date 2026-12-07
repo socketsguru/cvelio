@@ -337,13 +337,13 @@ def test_build_compares_final_pdfs_with_one_rubric(isolated_env, monkeypatch, tm
     assert len(captured.out.splitlines()) == 2
     summary = captured.err.split("CV comparison", 1)[1]
     assert "Backend Engineer at Acme" in summary
-    assert "Profile evidence · 2/2 tracked requirements complete" in summary
-    assert "Recommended · corporate · 88/100 · Shows AWS infrastructure, Backend language" in summary
-    assert "Lowest match · engineering · 24/100 · Incomplete: AWS infrastructure, Backend language" in summary
-    assert "3/6 backed terms in examples (EC2, S3, Python)" in summary
-    assert "4/6 (67%)" in summary and "2/6 (33%)" in summary
+    assert "Profile evidence ceiling 90/100 · 2/2 requirements, 0 partial" in summary
+    assert "Recommended · corporate" in summary
+    assert "corporate 88/100 98% 2/2 4/6 3/6" in " ".join(summary.split())
+    assert "engineering 24/100 27% 0/2 +1 2/6 0/6" in " ".join(summary.split())
+    assert "AWS infrastructure (engineering)" in summary and "Backend language (engineering)" in summary
     assert "academic" not in summary and "MongoDB" not in summary
-    assert "ATS-pass and interview probabilities are unavailable" in summary
+    assert "Evidence used compares Match with your profile's ceiling." in summary
 
 
 @pytest.mark.integration
@@ -409,8 +409,16 @@ def test_build_role_mode_with_and_without_history_records_synthetic_provenance(
         (TEMPLATES["engineering"], PROVIDERS["gemini"], "m-eng"),
     ])
     monkeypatch.setattr(cli, "ask_tty", lambda prompt, default="": default)
+    monkeypatch.setattr(cli.sys, "stdin", io.StringIO(""))
     monkeypatch.setattr(cli, "synthesize_job", lambda role, market, lang, prov, mod, prior: f"{role} Go REST")
-    monkeypatch.setattr(cli, "tailor", lambda *args, **kwargs: normalize(raw_result))
+    jobs = []
+
+    def tailor_variant(profile_text, job, template, *args, **kwargs):
+        jobs.append(job)
+        role = "Backend Developer (LATAM hybrid)" if template.name == "corporate" else "Developer"
+        return normalize({**raw_result, "analysis": {**raw_result["analysis"], "role": role}})
+
+    monkeypatch.setattr(cli, "tailor", tailor_variant)
     monkeypatch.setattr(render, "build_pdf", lambda resume, template, target, *args: (
         target.write_bytes(b"PDF"), render.Built(1, "", True, 300, "Go REST")
     )[1])
@@ -420,17 +428,30 @@ def test_build_role_mode_with_and_without_history_records_synthetic_provenance(
                                 "--out", str(tmp_path / "out")])
     args.run(args)
     err = capsys.readouterr().err
-    assert "No saved postings match 'Backend Developer'" in err
-    assert 'ROLE="Backend Developer" MARKET="LATAM hybrid"' in err
+    assert "LATAM hybrid · No saved postings" in err
+    assert "CV comparison · Backend Developer at general (role brief)" in err
     assert history.load() == []  # synthetic runs do not pollute posting history
     rows = [json.loads(l) for l in (tmp_path / "out/.cvelio-builds.jsonl").read_text().splitlines()]
     assert rows[0]["source"] == "synthetic"
+    assert {row["published_as"].split("/")[-1] for row in rows} == {"ana-torres-backend-developer.pdf"}
     assert (rows[0]["brief_provider"], rows[0]["brief_requested_model"]) == ("anthropic", "m-corp")
 
     # Run 2: with matching saved history
     history.record({"role": "Backend Developer", "company": "Acme", "keywords": ["Go"]})
     args.run(args)
     assert "from 1 saved posting(s)" in capsys.readouterr().err
+
+    # Run 3: piped posting takes precedence without changing the target filename.
+    posting = "We need a backend developer with Go and REST."
+    monkeypatch.setattr(cli.sys, "stdin", io.StringIO(posting))
+    monkeypatch.setattr(cli, "synthesize_job", lambda *args: pytest.fail("posting was ignored"))
+    args.run(args)
+    captured = capsys.readouterr()
+    assert "(job posting)" in captured.err
+    assert jobs[-2:] == [posting, posting]
+    assert all(line.endswith("/ana-torres-backend-developer.pdf") for line in captured.out.splitlines())
+    rows = [json.loads(l) for l in (tmp_path / "out/.cvelio-builds.jsonl").read_text().splitlines()]
+    assert all(row["source"] == "posting" and "brief_provider" not in row for row in rows[-2:])
 
 
 @pytest.mark.integration
@@ -460,9 +481,9 @@ def test_build_reports_watermark_added_claims_overflow_and_provenance_error(
     captured = capsys.readouterr()
     assert captured.out.strip().endswith("/application/corporate/ana-torres.pdf")
     assert "Could not record model provenance" in captured.err
-    assert "Added       1 claim(s) beyond profile: Kafka" in captured.err
-    assert "Length      2 pages, target was 1" in captured.err
-    assert "aspirational drafts" in captured.err and "Pass FORCE=1" in captured.err
+    assert "Added 1 claim(s) beyond profile: Kafka" in captured.err
+    assert "2 pages (target 1)" in captured.err
+    assert "Draft watermark applied" in captured.err and "Pass FORCE=1" in captured.err
 
 
 @pytest.mark.integration

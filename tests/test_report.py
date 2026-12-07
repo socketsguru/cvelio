@@ -92,10 +92,10 @@ def test_comparison_ignores_untracked_signals_supports_draft_partial_ties_and_re
     ]
     summary = report.comparison(entries, "We need Go.", "Built Go.", "Backend", draft=True)
     assert "Draft comparison · Backend" in summary
-    assert "Recommended draft (tie) · corporate · 100/100 · Shows Go services" in summary
-    assert "Recommended draft (tie) · engineering · 100/100 · Shows Go services" in summary
-    assert "Lowest match · academic · 0/100 · Incomplete: Go services" in summary
-    assert "backed terms in examples" not in summary  # requirements-only mode
+    assert "Recommended draft · corporate, engineering" in summary
+    assert "corporate 100/100 100% 1/1 — —" in " ".join(summary.split())
+    assert "academic 0/100 0% 0/1 — —" in " ".join(summary.split())
+    assert "Go services (academic)" in summary
 
 
 def test_comparison_keywords_only_excludes_declared_additions_from_backed_terms(tmp_path, raw_result):
@@ -113,6 +113,6 @@ def test_comparison_keywords_only_excludes_declared_additions_from_backed_terms(
         report.ComparisonResume("engineering", tmp_path / "eng.pdf", "Go REST", with_addition),
     ]
     summary = report.comparison(entries, "Go and REST", "Go and REST", "Backend")
-    assert "Recommended · corporate · 100/100" in summary
-    assert "Lowest match · engineering · 50/100" in summary
-    assert "Weights:" not in summary
+    assert "Recommended · corporate" in summary
+    assert "corporate 100/100 100% — 2/2 2/2" in " ".join(summary.split())
+    assert "engineering 50/100 50% — 1/2 1/2" in " ".join(summary.split())

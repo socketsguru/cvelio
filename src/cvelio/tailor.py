@@ -26,7 +26,7 @@ Return one JSON object with the keys "analysis", "resume", "coverage" and "added
 in that order.
 
 1. "analysis": read the posting before writing anything.
-   {"role": job title, "company": employer name or "", "seniority": level asked for,
+   {"role": job title without location or work-mode qualifiers, "company": employer name or "", "seniority": level asked for,
     "must_have": 5 to 8 requirements the posting treats as essential, each a short phrase,
     "nice_to_have": up to 6 secondary requirements,
     "keywords": 12 to 20 concrete terms a screener would search for (technologies, methods,
@@ -86,6 +86,10 @@ Aiming the resume at the job
   (profile: "GitLab pipelines deploying through ArgoCD"; posting: "CI/CD" -> say CI/CD).
   The same goes for spelling variants of one thing: write it the way the posting does
   (RESTful -> REST, Golang -> Go, SOC2 -> SOC 2, Tailwind -> Tailwind CSS).
+  Prioritize the requirements for which the profile supplies evidence. Keep their
+  supported posting terms in the summary or the most relevant experience bullet, where
+  the reader can see the work behind the term. When two requirements compete for space,
+  keep the stronger evidence before repeating keywords or listing secondary skills.
 - Skills: group under clear, concrete, industry-standard category labels (for example
   "Languages", "Backend & APIs", "Databases & Caching", "Cloud & Infrastructure",
   "CI/CD & Observability", "AI & LLM Engineering", "Security & Compliance"), most relevant
@@ -103,6 +107,9 @@ Aiming the resume at the job
 Facts
 - Under every gap policy: never add or alter an employer, job title, date, degree,
   certification, metric or number. Those come from the profile only.
+- Keep the master profile's employer, client, engagement dates, and job titles together.
+  If supplemental evidence conflicts with the master profile, use the master profile
+  for those fields and leave out conflicting details about the work.
 - Beyond what the GAP POLICY allows, never add a technology that is not in the profile, and
   never attach a technology to a role unless the profile ties it to that role.
 - Follow any presentation notes in the profile (for example on expired credentials).
@@ -274,7 +281,8 @@ SHORTEN = """You shorten a resume that came out too long for its page count.
 You receive the resume as JSON, an analysis of the job it targets, and a word target.
 Cut what matters least for that job: drop or merge the weakest bullets in the least relevant
 roles first, remove skills the job does not care about, then tighten wording. Keep every
-role with its employer, title and dates, and keep the bullets that prove the must-haves.
+role with its employer, client, title and dates. Preserve distinct evidence for the must-haves:
+keep the supported job terms and the summary or bullet that gives them context.
 Do not add facts, and do not change the language or the voice. Return only the resume as one JSON object in
 exactly the same shape. """ + SKILLS_WORDING
 

@@ -24,8 +24,8 @@ description: Complete reference of Makefile commands, cvelio subcommands, flags,
 | Makefile var | CLI flag | Default | Description |
 | --- | --- | --- | --- |
 | `COMPANY` | `-c`, `--company` | prompted / inferred | Output folder name under `output/` |
-| `ROLE` | `--role` | none | Target role title when no posting is pasted |
-| `FILE_ROLE` | `--file-role` | analysis role | Override role portion of the PDF filename |
+| `ROLE` | `--role` | none | Target title for the PDF filename. Without a pasted posting, use it to synthesize a role brief. |
+| `FILE_ROLE` | `--file-role` | `ROLE` or inferred title | Override the role portion of the PDF filename |
 | `MARKET` | `--market` | `Global / Remote` | Region, city, or work mode for `ROLE=` |
 | `TEMPLATE` | `-t`, `--template` | all 3 | `corporate`, `engineering`, or `academic` |
 | `PROVIDER` | `--provider` | shuffled available | `anthropic`, `gemini`, or `openrouter` |
@@ -36,6 +36,8 @@ description: Complete reference of Makefile commands, cvelio subcommands, flags,
 | `PAGES` | `--pages` | template default (`2`) | Target page count (`1` or `2`) |
 | `OUT` | `-o`, `--out` | `./output` | Output root directory |
 | `PROFILE` | `--profile` | `~/.config/cvelio/profile.yaml` | Alternate profile YAML path |
+
+A posting piped to stdin takes precedence over the role brief even when `ROLE` is set. The PDF filename omits the `MARKET` suffix unless you explicitly include it in `FILE_ROLE`.
 
 ## Environment variables
 
