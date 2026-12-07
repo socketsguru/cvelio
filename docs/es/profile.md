@@ -48,7 +48,7 @@ Puedes crear o regenerar `profile.yaml` a partir de PDFs, archivos de texto o no
 make init FROM="cv-anterior.pdf linkedin.txt" FORCE=1
 ```
 
-Cvelio extrae el texto localmente (`pypdf` para PDFs), pide al modelo estructurar todos los hechos sin inventar cifras ni adornos, y escribe un YAML limpio que puedes editar a mano.
+Cvelio lee el encabezado localmente (`pypdf` para PDF) y envía al proveedor configurado el texto filtrado. Restaura el nombre y el contacto en el YAML en tu equipo. Si el encabezado no permite identificar el nombre, usa `CVELIO_IMPORT_NAME="Tu Nombre" make init FROM="cv-anterior.pdf"` o `cvelio init --name "Tu Nombre" cv-anterior.pdf`. El nombre y los nombres de archivo se quedan en tu equipo.
 
 ## Redacción local de identidad
 
@@ -62,4 +62,4 @@ Durante `make cv`, Cvelio mantiene tus datos personales en tu equipo:
    - Cada cadena listada en `private_values` (clientes confidenciales, nombres clave internos, etc.).
 3. **Reinyectados localmente**: el modelo redacta usando `"Candidate"` y lista de contacto vacía; Cvelio restaura tu `name` y `contact` reales en tu máquina justo antes de compilar con LaTeX.
 
-> La redacción aplica a la generación de CVs (`make cv`). La importación inicial (`make init FROM=...`) y el enriquecimiento (`make enrich`) son procesos independientes.
+El filtro también cubre `make init`, `make enrich`, las vacantes pegadas, el historial y los borradores enviados para recorte. El enriquecimiento de GitHub conserva la evidencia técnica de repositorios privados y usa marcadores para sus nombres al consultar al modelo. Las empresas, fechas y otros datos profesionales pueden identificarte indirectamente. Para que el filtro reconozca nombres alternativos o cadenas confidenciales escritas en texto libre, agrégalas a `private_values`.

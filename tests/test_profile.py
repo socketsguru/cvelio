@@ -147,28 +147,46 @@ def test_read_source_rejects_blank_pdf(monkeypatch, tmp_path):
         profile.read_source(pdf)
 
 
-def test_import_from_and_import_text_format_documents_and_require_name(monkeypatch, tmp_path):
-    doc1 = tmp_path / "cv.txt"
+def test_import_from_and_import_text_restore_local_identity(monkeypatch, tmp_path):
+    doc1 = tmp_path / "Ana-Torres-CV.txt"
     doc2 = tmp_path / "notes.md"
-    doc1.write_text("Ana Torres - Engineer", encoding="utf-8")
-    doc2.write_text("Built Go services.", encoding="utf-8")
-
+    doc1.write_text(
+        "Ana Torres - Engineer\nana@example.test\n+52 123 456 7890\nLocation: Villa Norte\n"
+        "github.com/anadev\nSummary\nBuilt Go services for Rutalia.", encoding="utf-8"
+    )
+    doc2.write_text(
+        "# Ana Rivera\nPrivate Project North used Go. Email: second@example.test", encoding="utf-8"
+    )
     captured = []
 
     def fake_complete_json(system, user, provider, model):
         captured.append(user)
-        return {"name": "Ana Torres", "experience": [{"company": "Rutalia"}]}
+        assert "[withheld]" in user
+        for private in ("ana torres", "ana rivera", "ana-torres-cv", "ana@example.test",
+                        "123 456 7890", "anadev", "villa norte", "private project north",
+                        "second@example.test", "notes.md", "old@example.test"):
+            assert private not in user.lower()
+        return {"name": "Invented", "contact": {"email": "fake@example.test"},
+                "experience": [{"company": "Rutalia"}]}
 
     monkeypatch.setattr(profile, "complete_json", fake_complete_json)
-    out = profile.import_from([doc1, doc2], PROVIDERS["anthropic"], "test")
+    out = profile.import_from([doc1, doc2], PROVIDERS["anthropic"], "test",
+                              existing={"contact": {"email": "old@example.test"},
+                                        "private_values": ["Private Project North"]})
     assert "# Cvelio master profile generated on" in out
-    assert yaml.safe_load(out)["name"] == "Ana Torres"
-    assert "<DOCUMENT 1: cv.txt>" in captured[0] and "<DOCUMENT 2: notes.md>" in captured[0]
+    saved = yaml.safe_load(out)
+    assert saved["name"] == "Ana Torres"
+    assert saved["contact"] == {
+        "email": "ana@example.test", "phone": "+52 123 456 7890",
+        "location": "Villa Norte", "links": ["github.com/anadev"],
+    }
+    assert saved["private_values"] == ["Private Project North"]
+    assert "<DOCUMENT 1>" in captured[0] and "<DOCUMENT 2>" in captured[0]
+    assert "Built Go services for Rutalia." in captured[0]
 
-    pasted = profile.import_text("Ana Torres notes", PROVIDERS["anthropic"], "test")
+    pasted = profile.import_text("Built Go services. ana@example.test", PROVIDERS["anthropic"], "test",
+                                 name="Ana Torres")
     assert yaml.safe_load(pasted)["name"] == "Ana Torres"
-    assert "<DOCUMENT 1: pasted-career-notes>" in captured[1]
-
-    monkeypatch.setattr(profile, "complete_json", lambda *args: {"name": "   "})
-    with pytest.raises(profile.ProfileError, match="could not find a name"):
-        profile.import_text("Anonymous", PROVIDERS["anthropic"], "test")
+    with pytest.raises(profile.ProfileError, match="Could not identify your name locally"):
+        profile.import_text("Built Go services.", PROVIDERS["anthropic"], "test")
+    assert len(captured) == 2

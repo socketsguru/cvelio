@@ -3,7 +3,7 @@
 [![CI](https://github.com/socketsguru/cvelio/actions/workflows/ci.yml/badge.svg)](https://github.com/socketsguru/cvelio/actions/workflows/ci.yml)
 [![Website](https://img.shields.io/badge/website-cvelio.durazno.org-7A1F2B)](https://cvelio.durazno.org)
 [![Docs](https://img.shields.io/badge/docs-EN%20%7C%20ES-334155)](https://docs.cvelio.durazno.org)
-[![Coverage](https://img.shields.io/badge/coverage-99%25-2ea44f)](https://docs.cvelio.durazno.org/architecture/)
+[![Coverage](https://img.shields.io/badge/coverage-98%25-2ea44f)](https://docs.cvelio.durazno.org/architecture/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)](pyproject.toml)
 [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-lightgrey.svg)](LICENSE)
 
@@ -17,7 +17,7 @@ Cvelio keeps a single YAML source of truth in `~/.config/cvelio/profile.yaml`. F
 
 ## Why Cvelio
 
-- **Privacy-first by architecture** — strips your name, contact details, GitHub/LinkedIn handles, and custom `private_values` before any model call, then restores them locally at render time.
+- **Privacy-first by architecture** — filters known personal identifiers and `private_values` before remote import, enrichment, and drafting. Cvelio restores the contact header locally and keeps technical evidence from private GitHub repositories.
 - **3 Latin Modern LaTeX templates** — `corporate`, `engineering`, and `academic`, with automatic font/margin page fitting and model-assisted trimming when needed.
 - **Honest gap policy (`FILL=0..1`)** — highlights demonstrated transferable skills by default (`0.8`), blocks weak *"Familiar with"* phrasing, and stamps aspirational drafts (`> 0.8`) with a `DRAFT / UNVERIFIED CLAIMS` watermark unless `FORCE=1`.
 - **Deterministic local scoring** — extracts text straight from the compiled PDFs to rank ATS terms, profile-backed terms, and must-have requirements with no extra LLM call.

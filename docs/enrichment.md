@@ -25,7 +25,7 @@ Token resolution order:
 2. `gh auth token` (if the GitHub CLI is installed and signed in)
 3. `git credential fill` for `github.com` (non-interactive, `GIT_TERMINAL_PROMPT=0`)
 
-Repositories are digested in batches of 5 and deduplicated by project name and skill before writing `~/.config/cvelio/evidence/github.yaml`.
+Repositories are digested in batches of 5. Cvelio removes identified personal data and uses placeholders for private repository names in prompts, while still sending their filtered README excerpts and technical metadata. It restores the repository names locally in `~/.config/cvelio/evidence/github.yaml`.
 
 ## LinkedIn evidence
 
@@ -33,7 +33,7 @@ LinkedIn enrichment fetches your public profile and up to 30 recent posts (exclu
 
 - Set `APIFY_TOKEN` in your environment, `.env`, or AWS Parameter Store.
 - Add your `linkedin.com/in/...` URL under `contact.links` in `profile.yaml`, or pass `LINKEDIN=...`.
-- Tracking IDs, image URLs, reaction counts, and empty fields are pruned locally before sending the remaining text to the model for digestion into `~/.config/cvelio/evidence/linkedin.yaml`.
+- The public profile URL is used for the Apify lookup. Cvelio removes detected names, handles, contact details, and tracking fields before sending the career text to the model for digestion into `~/.config/cvelio/evidence/linkedin.yaml`.
 
 ## Inspecting combined inputs
 

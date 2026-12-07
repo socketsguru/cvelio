@@ -48,7 +48,7 @@ You can bootstrap or regenerate `profile.yaml` from existing PDFs, text files, o
 make init FROM="old-cv.pdf linkedin.txt" FORCE=1
 ```
 
-Cvelio extracts text locally (`pypdf` for PDFs), asks your configured LLM to structure every fact without inventing numbers or embellishing, and writes a clean YAML file you can edit by hand.
+Cvelio reads the document header locally (`pypdf` for PDFs) and sends redacted document text to your configured model. It restores the name and contact in the YAML on your machine. If the header has no recognizable name, use `CVELIO_IMPORT_NAME="Your Name" make init FROM="old-cv.pdf"` or `cvelio init --name "Your Name" old-cv.pdf`. The name and source filenames stay local.
 
 ## Local identity redaction
 
@@ -62,4 +62,4 @@ During `make cv`, Cvelio keeps personal identifiers on your machine:
    - Every string listed in `private_values` (such as confidential client or codename strings).
 3. **Re-injected locally**: the model writes with `"Candidate"` and an empty contact list; Cvelio injects your real `name` and `contact` locally right before LaTeX compilation.
 
-> Redaction applies to resume tailoring (`make cv`). Profile import (`make init FROM=...`) and evidence enrichment (`make enrich`) are separate operations.
+The filter also covers `make init`, `make enrich`, pasted postings, context from saved postings, and model drafts sent for shortening. GitHub enrichment keeps technical evidence from private repositories and uses placeholders for their names during model calls. Employers, dates, technical details, and other career facts can still identify someone indirectly. Put alternate names or other sensitive strings written in free-form notes in `private_values` so the filter can recognize them.

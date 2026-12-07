@@ -25,7 +25,7 @@ Orden de resolución del token:
 2. `gh auth token` (si tienes la CLI de GitHub instalada y autenticada)
 3. `git credential fill` para `github.com` (modo no interactivo, `GIT_TERMINAL_PROMPT=0`)
 
-Los repositorios se procesan en lotes de 5 y se deduplican por nombre de proyecto y habilidad antes de escribir `~/.config/cvelio/evidence/github.yaml`.
+Los repositorios se procesan en lotes de 5. Cvelio oculta los datos personales detectados y sustituye los nombres de repositorios privados por marcadores al consultar al modelo. El proveedor sigue recibiendo los metadatos técnicos y extractos filtrados del README. Cvelio restaura los nombres de los repositorios en `~/.config/cvelio/evidence/github.yaml`.
 
 ## Evidencia de LinkedIn
 
@@ -33,7 +33,7 @@ Obtiene tu perfil público y hasta 30 publicaciones recientes (excluyendo repost
 
 - Define `APIFY_TOKEN` en tu entorno, `.env` o AWS Parameter Store.
 - Agrega tu URL `linkedin.com/in/...` en `contact.links` dentro de `profile.yaml`, o pásala con `LINKEDIN=...`.
-- IDs de rastreo, URLs de imágenes, contadores de reacciones y campos vacíos se podan localmente antes de enviar el texto restante al modelo para generar `~/.config/cvelio/evidence/linkedin.yaml`.
+- La URL pública se usa para consultar Apify. Cvelio elimina nombres, usuarios, datos de contacto y campos de rastreo detectados antes de enviar los datos profesionales al modelo para generar `~/.config/cvelio/evidence/linkedin.yaml`.
 
 ## Inspección de archivos fuente
 

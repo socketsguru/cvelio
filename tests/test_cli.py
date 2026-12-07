@@ -197,7 +197,7 @@ def test_cmd_init_non_interactive_skeleton_keep_existing_and_import_from(isolate
     src = tmp_path / "cv.txt"
     src.write_text("Ana Torres", encoding="utf-8")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ak")
-    monkeypatch.setattr(profile, "import_from", lambda paths, provider, model: "name: Ana Torres\nexperience: [{company: X}]\n")
+    monkeypatch.setattr(profile, "import_from", lambda paths, provider, model, **identity: "name: Ana Torres\nexperience: [{company: X}]\n")
     cmd_init(parser().parse_args(["init", "--profile", str(target), "--force", str(src)]))
     assert "Ana Torres" in target.read_text(encoding="utf-8")
 
@@ -213,7 +213,7 @@ def test_cmd_init_interactive_saves_ssm_imports_pasted_notes_and_enriches(isolat
     prompts = iter(["first", "feminine", "/team/keys", "us-east-1", "yes", "https://linkedin.com/in/ana"])
     monkeypatch.setattr(builtins, "input", lambda _prompt: next(prompts))
     monkeypatch.setattr(cli, "read_pasted_block", lambda _prompt: "My career notes")
-    monkeypatch.setattr(profile, "import_text", lambda text, provider, model: "name: Ana\nexperience: [{company: X}]\n")
+    monkeypatch.setattr(profile, "import_text", lambda text, provider, model, **identity: "name: Ana\nexperience: [{company: X}]\n")
 
     enriched = []
     monkeypatch.setattr(cli, "_run_enrich", lambda path, provider, model, linkedin_url="": enriched.append(linkedin_url))
@@ -292,7 +292,7 @@ def test_build_versions_existing_filename_with_new_posting_title(isolated_env, m
 @pytest.mark.integration
 def test_build_compares_final_pdfs_with_one_rubric(isolated_env, monkeypatch, tmp_path, capsys, sample_profile_yaml, raw_result):
     monkeypatch.setattr(profile, "load", lambda path: (
-        yaml.safe_load(sample_profile_yaml), "Used EC2, S3, Python and Docker."
+        yaml.safe_load(sample_profile_yaml), "evidence_from_github: { facts: [Used EC2 and S3 with Python and Docker.] }"
     ))
     monkeypatch.setattr(cli, "plan", lambda args: [
         (template, PROVIDERS["anthropic"], "test") for template in TEMPLATES.values()
@@ -366,15 +366,18 @@ def test_build_sends_redacted_profile_and_renders_local_identity(isolated_env, m
         encoding="utf-8",
     )
     monkeypatch.setattr(cli, "plan", lambda args: [(TEMPLATES["corporate"], PROVIDERS["anthropic"], "test")])
-    monkeypatch.setattr(cli, "read_pasted_block", lambda prompt: "Go Engineer at Acme")
+    monkeypatch.setattr(cli, "read_pasted_block", lambda prompt:
+                        "Go Engineer at Acme. Ana-Torres can contact hiring@example.test.")
     requests = []
 
     def complete_json(system, user, provider, model):
         requests.append(user)
         for value in ("ana torres", "ana@example.com", "ana-example", "villa norte", "123 456 7890",
-                      "52(123)456-7890", "internal project north", "evidence@example.com"):
+                      "52(123)456-7890", "internal project north", "evidence@example.com",
+                      "ana-torres", "hiring@example.test", "invented@example.com"):
             assert value not in user.lower()
-        resume = {**raw_result["resume"], "contact": ["invented@example.com"]}
+        resume = {**raw_result["resume"], "contact": ["invented@example.com"],
+                  "headline": "Engineer, invented@example.com, Internal Project North"}
         del resume["name"]
         return {**raw_result, "resume": resume} if len(requests) == 1 else resume
 
@@ -410,7 +413,14 @@ def test_build_role_mode_with_and_without_history_records_synthetic_provenance(
     ])
     monkeypatch.setattr(cli, "ask_tty", lambda prompt, default="": default)
     monkeypatch.setattr(cli.sys, "stdin", io.StringIO(""))
-    monkeypatch.setattr(cli, "synthesize_job", lambda role, market, lang, prov, mod, prior: f"{role} Go REST")
+    def synthesize(role, market, lang, provider, model, prior):
+        context = json.dumps([role, market, lang, prior]).lower()
+        assert "ana torres" not in context and "old-private@example.test" not in context
+        if prior["matched_count"]:
+            assert "[withheld]" in context
+        return f"{role} Go REST"
+
+    monkeypatch.setattr(cli, "synthesize_job", synthesize)
     jobs = []
 
     def tailor_variant(profile_text, job, template, *args, **kwargs):
@@ -437,7 +447,8 @@ def test_build_role_mode_with_and_without_history_records_synthetic_provenance(
     assert (rows[0]["brief_provider"], rows[0]["brief_requested_model"]) == ("anthropic", "m-corp")
 
     # Run 2: with matching saved history
-    history.record({"role": "Backend Developer", "company": "Acme", "keywords": ["Go"]})
+    history.record({"role": "Backend Developer", "company": "Ana Torres",
+                    "keywords": ["Go", "old-private@example.test"]})
     args.run(args)
     assert "from 1 saved posting(s)" in capsys.readouterr().err
 

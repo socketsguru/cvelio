@@ -7,6 +7,7 @@ those files freely.
 import base64
 import datetime
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import config
+from . import config, profile as career_profile
 from .llm import LLMError, Provider, _post, complete_json
 
 README_CHARS = 2500
@@ -28,7 +29,9 @@ judge quality, guess at impact, or invent numbers. Skip anything already present
 CURRENT PROFILE, and skip empty, boilerplate or tutorial-copy repositories. Keep every
 distinct real project (including archived historical projects; do not merge separate
 projects that share part of a name) and list all concrete technologies in "tech" and "skills".
-Do not emit generic GitHub organization-membership statements as career facts.
+Do not emit generic GitHub organization-membership statements as career facts. Omit details
+marked [withheld]. If a repository has a placeholder in its name attribute, return that
+placeholder unchanged as the project name.
 
 Return one JSON object with any of these keys (omit the ones you have nothing for):
 {"projects": [{"name": str, "visibility": "public" | "private", "archived": bool,
@@ -93,6 +96,11 @@ def github() -> str:
         by_name[repo["full_name"]] = repo
     ordered = sorted(by_name.values(), key=lambda r: r.get("pushed_at") or "", reverse=True)[:MAX_REPOS]
 
+    identity = career_profile.Redaction({
+        "name": str(user.get("name") or ""),
+        "contact": {"email": user.get("email")},
+        "private_values": [str(user.get("login") or "")],
+    })
     parts = [
         f"<GITHUB_ACCOUNT login=\"{user.get('login', '')}\" url=\"{user.get('html_url', '')}\" "
         f"organizations=\"{', '.join(org_logins) or '-'}\" />"
@@ -111,8 +119,9 @@ def github() -> str:
             f"<REPO name=\"{repo['full_name']}\" visibility=\"{'private' if repo['private'] else 'public'}\" "
             f"archived=\"{str(bool(repo.get('archived'))).lower()}\" "
             f"stars=\"{repo['stargazers_count']}\" last_push=\"{(repo.get('pushed_at') or '')[:10]}\">\n"
-            f"Description: {repo.get('description') or '-'}\nLanguages: {languages or '-'}\n"
-            f"Topics: {', '.join(repo.get('topics') or []) or '-'}\nREADME:\n{readme[:README_CHARS] or '-'}\n</REPO>"
+            f"Description: {identity.text(repo.get('description') or '-')}\nLanguages: {languages or '-'}\n"
+            f"Topics: {identity.text(', '.join(repo.get('topics') or []) or '-')}\n"
+            f"README:\n{identity.text(readme)[:README_CHARS] or '-'}\n</REPO>"
         )
     if len(parts) == 1:
         raise LLMError("GitHub returned no repositories for this token.")
@@ -132,6 +141,15 @@ def _prune(value):
 
 def linkedin(url: str) -> str:
     """Public profile and recent posts, fetched through Apify (needs an Apify token)."""
+    try:
+        link = urllib.parse.urlsplit(url)
+        host = link.hostname or ""
+        if (link.scheme not in {"http", "https"} or not (host == "linkedin.com" or host.endswith(".linkedin.com"))
+            or not re.fullmatch(r"/in/[\w.%-]+/?", link.path) or link.username is not None):
+            raise ValueError
+    except ValueError:
+        raise LLMError("Pass a public LinkedIn profile URL in the form https://www.linkedin.com/in/handle.") from None
+    url = urllib.parse.urlunsplit(("https", host, link.path, "", ""))
     token = config.secret("APIFY_TOKEN", "apify")
     if not token:
         raise LLMError("No Apify token. Set APIFY_TOKEN to read LinkedIn.")
@@ -144,17 +162,34 @@ def linkedin(url: str) -> str:
     posts = run(POSTS_ACTOR, {"targetUrls": [url], "maxPosts": 30, "includeReposts": False})
     if not profile:
         raise LLMError(f"Apify found no LinkedIn profile at {url}.")
+    rows = [row for row in profile if isinstance(row, dict)] if isinstance(profile, list) else []
+    aliases = []
+    for row in rows:
+        for key in ("name", "fullName", "firstName", "lastName"):
+            value = row.pop(key, None)
+            if isinstance(value, str) and value.strip():
+                aliases.append(value)
+        for alternate in ("first_name", "last_name", "full_name"):
+            if isinstance(row.get(alternate), str):
+                aliases.append(row[alternate])
     cleaned_posts = []
     for post in posts if isinstance(posts, list) else []:
         if not isinstance(post, dict):
             continue
         posted = post.get("postedAt")
         when = posted.get("date") if isinstance(posted, dict) else posted
-        text = str(post.get("content") or post.get("text") or "")[:1500]
+        text = str(post.get("content") or post.get("text") or "")
         if text.strip():
             cleaned_posts.append({"date": str(when or "")[:10], "text": text})
-    return (f"<LINKEDIN_PROFILE>\n{json.dumps(_prune(profile), ensure_ascii=False)[:40000]}\n</LINKEDIN_PROFILE>\n\n"
-            f"<LINKEDIN_POSTS>\n{json.dumps(cleaned_posts, ensure_ascii=False)[:40000]}\n</LINKEDIN_POSTS>")
+    privacy = career_profile.Redaction(
+        {"name": "", "contact": {"links": [url]}},
+        extra_values=aliases, extra_evidence=({"profiles": rows, "posts": cleaned_posts},),
+    )
+    shared = privacy.scrub(privacy.career["evidence"][0], keys=True)
+    for post in shared["posts"]:
+        post["text"] = post["text"][:1500]
+    return (f"<LINKEDIN_PROFILE>\n{json.dumps(_prune(shared['profiles']), ensure_ascii=False)[:40000]}\n</LINKEDIN_PROFILE>\n\n"
+            f"<LINKEDIN_POSTS>\n{json.dumps(shared['posts'], ensure_ascii=False)[:40000]}\n</LINKEDIN_POSTS>")
 
 
 def folder(profile_path: Path) -> Path:
@@ -182,20 +217,54 @@ def _merge_evidence(chunks: list[dict]) -> dict:
     return {k: v for k, v in merged.items() if v}
 
 
-def digest(source: str, material: str, profile_text: str, profile_path: Path, provider: Provider, model: str) -> tuple[Path, dict]:
-    if source == "github" and "<REPO " in material:
-        blocks = material.split("\n\n<REPO ")
-        header, repos = blocks[0], ["<REPO " + b for b in blocks[1:]]
-        chunks = []
-        for i in range(0, len(repos), 5):
-            batch = header + "\n\n" + "\n\n".join(repos[i : i + 5])
-            user = f"<CURRENT PROFILE>\n{profile_text}\n</CURRENT PROFILE>\n\n<MATERIAL source=\"{source}\">\n{batch}\n</MATERIAL>"
-            chunks.append(complete_json(DIGEST, user, provider, model))
-        data = _merge_evidence(chunks)
+def _github_shared_material(material: str, privacy: career_profile.Redaction) -> tuple[str, dict]:
+    account = re.search(r'^<GITHUB_ACCOUNT login="([^"]*)"', material, re.M)
+    material = re.sub(r"^<GITHUB_ACCOUNT [^\n]*\n*", "", material, flags=re.M)
+    private_repos = re.findall(r'^<REPO name="([^"]+)" visibility="(?:private|internal)"', material, re.M)
+    aliases = {f"[repository-{index}]": name for index, name in enumerate(private_repos, 1)}
+    substitutions = {name: label for label, name in aliases.items()}
+    # A README can refer to its own repository without the owner prefix.
+    substitutions.update({name.rsplit("/", 1)[-1]: label for label, name in aliases.items()})
+    handles = [account.group(1)] if account else []
+
+    def redact_content(content: str) -> str:
+        return privacy.text(career_profile._replace_identifiers(content, substitutions), values=handles)
+
+    aliases_by_name = {name: label for label, name in aliases.items()}
+    parts = re.split(r'(?m)^<REPO name="([^"]*)"([^\n]*)', material)
+    shared = redact_content(parts[0])
+    for name, attributes, content in zip(parts[1::3], parts[2::3], parts[3::3]):
+        label = aliases_by_name.get(name) or privacy.text(name, values=handles)
+        shared += f'<REPO name="{label}"' + privacy.text(attributes, values=handles) + redact_content(content)
+    return shared, aliases
+
+
+def digest(source: str, material: str, privacy: career_profile.Redaction,
+           profile_path: Path, provider: Provider, model: str) -> tuple[Path, dict]:
+    profile_text = privacy.career_text()
+    aliases = {}
+    if source == "github":
+        material, aliases = _github_shared_material(material, privacy)
     else:
-        user = f"<CURRENT PROFILE>\n{profile_text}\n</CURRENT PROFILE>\n\n<MATERIAL source=\"{source}\">\n{material}\n</MATERIAL>"
-        data = {k: v for k, v in complete_json(DIGEST, user, provider, model).items()
-                if k in ("projects", "facts", "skills", "topics") and v}
+        material = privacy.text(material)
+
+    def digest_batch(batch: str) -> dict:
+        user = f'<CURRENT PROFILE>\n{profile_text}\n</CURRENT PROFILE>\n\n<MATERIAL source="{source}">\n{batch}\n</MATERIAL>'
+        return complete_json(DIGEST, user, provider, model)
+
+    if source == "github" and "<REPO " in material:
+        # After removing identity, the first repository can begin at byte zero.
+        repos = [part for part in re.split(r"(?=^<REPO )", material, flags=re.M) if part.strip()]
+        data = _merge_evidence([
+            digest_batch("".join(repos[i:i + 5])) for i in range(0, len(repos), 5)
+        ])
+    else:
+        data = {key: value for key, value in digest_batch(material).items()
+                if key in ("projects", "facts", "skills", "topics") and value}
+    for project in data.get("projects", []):
+        if isinstance(project, dict) and project.get("name") in aliases:
+            project["name"] = aliases[project["name"]]
+            project["visibility"] = "private"
     target = folder(profile_path) / f"{source}.yaml"
     target.parent.mkdir(parents=True, exist_ok=True)
     header = (f"# Evidence gathered from {source} on {datetime.date.today()}. Read alongside your profile.\n"

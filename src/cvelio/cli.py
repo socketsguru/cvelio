@@ -93,7 +93,8 @@ def read_pasted_block(prompt: str) -> str:
 
 
 def _run_enrich(path: Path, provider, model: str, only: str | None = None, linkedin_url: str = "") -> None:
-    data, profile_text = profile.load(path)
+    data, combined = profile.load(path)
+    privacy = profile.Redaction(data, combined)
     contact = data.get("contact") if isinstance(data.get("contact"), dict) else {}
     url = linkedin_url or next((str(l) for l in contact.get("links") or [] if "linkedin.com/in/" in str(l)), "")
     sources = {"github": enrich.github}
@@ -108,7 +109,7 @@ def _run_enrich(path: Path, provider, model: str, only: str | None = None, linke
         say(f"Reading {name}...")
         try:
             material = fetch()
-            target, found = enrich.digest(name, material, profile_text, path, provider, model)
+            target, found = enrich.digest(name, material, privacy, path, provider, model)
         except LLMError as error:
             say(f"  skipped: {error}")
             continue
@@ -148,12 +149,16 @@ def cmd_init(args) -> None:
     if target.exists() and not args.force:
         say(f"Profile kept as it is: {target} (pass FORCE=1 to replace it)")
     else:
+        identity = {
+            "name": args.name or os.getenv("CVELIO_IMPORT_NAME", ""),
+            "existing": profile.existing_identity(target),
+        }
         if args.sources:
             sources = [Path(s).expanduser() for s in args.sources]
             provider = pick_provider(args.provider)
             model = pick_model(provider, args.model)
-            say(f"Reading {', '.join(p.name for p in sources)} with {provider.name} ({model})...")
-            content = profile.import_from(sources, provider, model)
+            say(f"Structuring {len(sources)} redacted document(s) with {provider.name} ({model})...")
+            content = profile.import_from(sources, provider, model, **identity)
         else:
             pasted = read_pasted_block(
                 "\nPaste your current resume, LinkedIn export, or career notes.\n"
@@ -163,7 +168,7 @@ def cmd_init(args) -> None:
                 provider = pick_provider(args.provider)
                 model = pick_model(provider, args.model)
                 say(f"Structuring your career notes with {provider.name} ({model})...")
-                content = profile.import_text(pasted, provider, model)
+                content = profile.import_text(pasted, provider, model, **identity)
             else:
                 content = profile.skeleton()
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -217,7 +222,8 @@ def cmd_build(args) -> None:
     settings = config.load()
     policy = gap_policy(args.fill)
     profile_data, combined = profile.load(profile_path(args))
-    identity, profile_text = profile.for_tailoring(profile_data, combined)
+    privacy = profile.Redaction(profile_data, combined)
+    identity, profile_text = privacy.header, privacy.career_text()
     role_input = (args.role or os.getenv("ROLE") or "").strip()
     market_input = (args.market or os.getenv("MARKET") or "").strip()
     company_input = (args.company or os.getenv("COMPANY") or "").strip()
@@ -239,7 +245,8 @@ def cmd_build(args) -> None:
         else:
             say(f"Building {year} role brief · {market_input or 'Global / Remote'} · No saved postings")
         synth_provider, synth_model = variants[0][1], variants[0][2]
-        job = synthesize_job(role_input, market_input, args.lang, synth_provider, synth_model, prior)
+        job = synthesize_job(privacy.text(role_input), privacy.text(market_input), privacy.text(args.lang),
+                             synth_provider, synth_model, privacy.scrub(prior))
         if not company_input:
             company_input = ask_tty("Target company folder (Enter for 'general')", "general")
     else:
@@ -250,6 +257,9 @@ def cmd_build(args) -> None:
 
     watermark = args.fill > config.watermark_fill() and not args.force
     voice = settings.get("voice") if settings.get("voice") in config.VOICES else "implied"
+    gender = settings.get("gender") if settings.get("gender") in config.GENDERS else ""
+    shared_job = privacy.text(job)
+    shared_language = privacy.text(args.lang)
 
     policy_label = {"strict": "Profile facts only", "adjacent": "Transferable experience", "free": "Aspirational draft"}
     source = "Role brief" if synthetic else "Job posting"
@@ -259,9 +269,9 @@ def cmd_build(args) -> None:
     def write(variant):
         template, provider, model = variant
         try:
-            return tailor(profile_text, job, template, provider, model, lang=args.lang,
-                          pages=args.pages or template.pages, fill=args.fill, voice=voice,
-                          gender=settings.get("gender") or "")
+            result = tailor(profile_text, shared_job, template, provider, model, lang=shared_language,
+                            pages=args.pages or template.pages, fill=args.fill, voice=voice, gender=gender)
+            return privacy.scrub(result)
         except (LLMError, KeyError, IndexError, TypeError) as error:
             return error
 
@@ -299,7 +309,7 @@ def cmd_build(args) -> None:
                 for keep in (0.92, 0.8):  # models rarely cut enough the first time
                     if built.fits:
                         break
-                    result = shorten(result, int(built.room * keep), provider, model)
+                    result = privacy.scrub(shorten(result, int(built.room * keep), provider, model))
                     built = render.build_pdf({**result["resume"], **identity}, template, staged, "letter", pages, watermark)
                 digest = hashlib.sha256(staged.read_bytes()).hexdigest()
                 pdf = render.publish_pdf(staged, pdf)
@@ -340,7 +350,7 @@ def cmd_build(args) -> None:
     target = role or "Target role"
     if company:
         target += f" at {company}"
-    summary = report.comparison(completed, job, profile_text, target, synthetic=synthetic,
+    summary = report.comparison(completed, shared_job, profile_text, target, synthetic=synthetic,
                                 draft=watermark or policy == "free", color=color)
     if summary:
         say(f"\n{summary}")
@@ -436,6 +446,7 @@ def parser() -> argparse.ArgumentParser:
                        description="Ask preference questions, create your profile from files or pasted notes, "
                                    "and optionally gather GitHub/LinkedIn evidence.")
     p.add_argument("sources", nargs="*", metavar="FILE", help="existing resume or notes to import (pdf, txt, md)")
+    p.add_argument("--name", help="candidate name kept locally when the document header is unclear")
     p.add_argument("--force", action="store_true", help="replace an existing profile")
     p.set_defaults(run=cmd_init)
 

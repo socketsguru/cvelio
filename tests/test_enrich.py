@@ -6,7 +6,7 @@ import urllib.error
 import pytest
 import yaml
 
-from cvelio import enrich, llm
+from cvelio import enrich, llm, profile
 from cvelio.llm import PROVIDERS, LLMError
 
 
@@ -178,9 +178,10 @@ def test_linkedin_requires_token_and_handles_empty_profile(isolated_env, monkeyp
 
 def test_linkedin_parses_apify_list_responses_and_string_or_dict_dates(isolated_env, monkeypatch):
     monkeypatch.setenv("APIFY_TOKEN", "apify-tok")
-    profile_payload = [{"fullName": "Ana Torres", "headline": "Tech Lead", "profilePictureUrl": "https://img"}]
+    profile_payload = [{"fullName": "Ana Torres", "headline": "Tech Lead", "profilePictureUrl": "https://img",
+                        "contact": {"address": "44 River Path"}}]
     posts_payload = [
-        {"postedAt": {"date": "2026-01-15T10:00:00Z"}, "content": "Shipped Go services."},
+        {"postedAt": {"date": "2026-01-15T10:00:00Z"}, "content": "Shipped Go services. Ana Torres, 44 River Path, ana@example.test."},
         {"postedAt": "2026-01-10T08:30:00Z", "text": "Migrated Postgres cluster."},
         {"postedAt": None, "content": "   "},
         "not-a-dict",
@@ -194,7 +195,7 @@ def test_linkedin_parses_apify_list_responses_and_string_or_dict_dates(isolated_
     result = enrich.linkedin("https://www.linkedin.com/in/ana")
     assert "<LINKEDIN_PROFILE>" in result and "<LINKEDIN_POSTS>" in result
     assert "profilePictureUrl" not in result
-    assert "Ana Torres" in result
+    assert all(value not in result for value in ("Ana Torres", "44 River Path", "ana@example.test"))
     assert '"date": "2026-01-15"' in result and "Shipped Go services." in result
     assert '"date": "2026-01-10"' in result and "Migrated Postgres cluster." in result
 
@@ -232,13 +233,47 @@ def test_digest_batches_github_repos_and_writes_yaml(monkeypatch, tmp_path):
         return {"projects": [{"name": f"proj-{idx}"}], "skills": ["Go", f"Skill{idx}"]}
 
     monkeypatch.setattr(enrich, "complete_json", fake_complete_json)
-    target, data = enrich.digest("github", material, "profile", profile_path, PROVIDERS["anthropic"], "test")
+    target, data = enrich.digest("github", material, profile.Redaction({"name": "Ana Torres"}),
+                                 profile_path, PROVIDERS["anthropic"], "test")
     assert len(calls) == 2  # 5 repos in first batch + 1 in second
-    assert 'name="ana/r4"' in calls[0] and 'name="ana/r5"' in calls[1]
+    assert 'name="[withheld]/r4"' in calls[0] and 'name="[withheld]/r5"' in calls[1]
+    assert all('GITHUB_ACCOUNT' not in call for call in calls)
     assert target == tmp_path / "evidence" / "github.yaml"
     assert [p["name"] for p in data["projects"]] == ["proj-1", "proj-2"]
     assert data["skills"] == ["Go", "Skill1", "Skill2"]
     assert yaml.safe_load(target.read_text(encoding="utf-8")) == data
+
+
+@pytest.mark.integration
+def test_enrich_keeps_private_repo_career_evidence_and_restores_its_name_only_locally(monkeypatch, tmp_path):
+    target_profile = tmp_path / "profile.yaml"
+    material = (
+        '<GITHUB_ACCOUNT login="candidate-handle" />\n'
+        '<REPO name="candidate-handle/private-alpha" visibility="private">\n'
+        'README: private-alpha uses Go and Redis. Contact: second@example.test.\n</REPO>'
+    )
+    data = {"name": "Ana Torres", "contact": {"email": "ana@example.test"},
+            "summary": "Ana Torres builds Go services.", "private_values": ["Confidential Client"]}
+    privacy = profile.Redaction(data)
+    calls = []
+
+    def digest(system, user, provider, model):
+        calls.append(user)
+        assert 'name="[repository-1]" visibility="private"' in user
+        assert "uses Go and Redis" in user
+        assert not any(value in user for value in
+                       ("private-alpha", "candidate-handle", "Ana Torres", "@example.test", "Confidential Client"))
+        return {"projects": [{"name": "[repository-1]", "summary": "Built an event-driven API in Go."}]}
+
+    monkeypatch.setattr(enrich, "complete_json", digest)
+    target, saved = enrich.digest("github", material, privacy, target_profile, PROVIDERS["anthropic"], "test")
+    assert len(calls) == 1 and "candidate-handle/private-alpha" in target.read_text()
+    assert saved["projects"][0]["visibility"] == "private"
+    target_profile.write_text(yaml.safe_dump({**data, "experience": [{"company": "Rutalia"}]}))
+    career, combined = profile.load(target_profile)
+    _, shared = profile.for_tailoring(career, combined)
+    assert "Built an event-driven API in Go." in shared
+    assert "candidate-handle/private-alpha" not in shared
 
 
 @pytest.mark.integration
@@ -248,8 +283,9 @@ def test_digest_single_call_for_linkedin_filters_keys(monkeypatch, tmp_path):
         enrich, "complete_json",
         lambda *args: {"facts": ["Award winner"], "skills": [], "ignored": ["noise"]},
     )
-    target, data = enrich.digest("linkedin", "<LINKEDIN_PROFILE>{}</LINKEDIN_PROFILE>", "profile",
-                                 profile_path, PROVIDERS["gemini"], "test")
+    target, data = enrich.digest("linkedin", "<LINKEDIN_PROFILE>{}</LINKEDIN_PROFILE>",
+                                 profile.Redaction({"name": "Ana Torres"}), profile_path,
+                                 PROVIDERS["gemini"], "test")
     assert target == tmp_path / "evidence" / "linkedin.yaml"
     assert data == {"facts": ["Award winner"]}
 
