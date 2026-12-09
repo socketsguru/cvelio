@@ -312,7 +312,7 @@ def test_build_compares_final_pdfs_with_one_rubric(isolated_env, monkeypatch, tm
     responses = {
         "corporate": ["EC2", "S3", "Python", "MongoDB"],
         "engineering": ["s3", "Java", "Docker", "Kafka"],
-        "academic": ["Unrelated"],
+        "modern": ["Unrelated"],
     }
 
     def tailor_posting(profile_text, job, template, *args, **kwargs):
@@ -323,7 +323,7 @@ def test_build_compares_final_pdfs_with_one_rubric(isolated_env, monkeypatch, tm
         return normalize({**raw_result, "resume": resume, "analysis": {**analysis, "keywords": responses[template.name]}})
 
     def build_pdf(resume, template, target, *args):
-        if template.name == "academic":
+        if template.name == "modern":
             raise RuntimeError("compile failed")
         target.write_bytes(b"PDF")
         text = "EC2 S3 Python Docker" if template.name == "corporate" else "S3 Java Docker Kafka"
@@ -343,7 +343,7 @@ def test_build_compares_final_pdfs_with_one_rubric(isolated_env, monkeypatch, tm
     assert "corporate 88/100 98% 2/2 4/6 3/6 anthropic/test" in " ".join(summary.split())
     assert "engineering 24/100 27% 0/2 +1 2/6 0/6 anthropic/test" in " ".join(summary.split())
     assert "AWS infrastructure (engineering)" in summary and "Backend language (engineering)" in summary
-    assert "academic" not in summary and "MongoDB" not in summary
+    assert "modern" not in summary and "MongoDB" not in summary
     assert "Evidence used compares Match with your profile's ceiling." in summary
 
 
@@ -574,7 +574,7 @@ def test_templates_lists_every_template_with_default(capsys):
     cmd_templates(parser().parse_args(["templates"]))
     out = capsys.readouterr().out
     assert "corporate" in out and "(default)" in out
-    assert "engineering" in out and "academic" in out
+    assert "engineering" in out and "modern" in out
 
 
 @pytest.mark.integration

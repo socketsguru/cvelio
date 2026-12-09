@@ -18,11 +18,15 @@ _ESCAPES = {c: "\\" + c for c in "#$%&_{}"}
 _ESCAPES.update({"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"})
 _EMAIL = re.compile(r"^[\w.+-]+@[\w-]+(\.[\w-]+)+$")
 _URL = re.compile(r"^(https?://)?[\w-]+(\.[\w-]+)+(/\S*)?$")
+_BACKTICKS = re.compile(r"`([^`]+)`")
+_STRAY_WITHHELD = re.compile(r"(?:\s*[,;–—-]\s*\[withheld\]|\[withheld\]\s*[,;–—-]\s*|\s*\[withheld\]\s*)", re.I)
 
 
 def tex(value) -> str:
-    """Escape text coming from the model so it can never run as LaTeX."""
-    return "".join(_ESCAPES.get(c, c) for c in " ".join(str(value).split()))
+    """Clean model text and escape special characters so it can never run as LaTeX."""
+    text = _BACKTICKS.sub(r"\1", str(value))
+    text = _STRAY_WITHHELD.sub(" ", text)
+    return "".join(_ESCAPES.get(c, c) for c in " ".join(text.split()))
 
 
 def _contact(item: str) -> str:
@@ -119,12 +123,14 @@ def _migrate_legacy_pdfs(target: Path) -> None:
             _move_pdf(pdf, destination)
 
 
-def publish_pdf(staged: Path, target: Path) -> Path:
-    """Publish a finished PDF, using dated folders when its filename is reused."""
+def publish_pdf(staged: Path, target: Path, *, overwrite: bool = False) -> Path:
+    """Publish a finished PDF, replacing in place when overwrite=True or versioning into dated folders."""
     # Serialize the short publication step without leaving a lock file in the output.
     directory = os.open(target.parent, os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
+        if overwrite:
+            return staged.replace(target)
         _migrate_legacy_pdfs(target)
         today = date.today().isoformat()
         if target.exists():

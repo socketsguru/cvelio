@@ -1,0 +1,35 @@
+% modern: Clean Latin Modern Sans-Serif with deep-navy accents for product, AI & startup roles.
+\documentclass[%%PAPER%%]{article}
+\usepackage[fontsize=%%FONTSIZE%%pt]{fontsize}
+\usepackage[left=.7in,right=.7in,top=.58in,bottom=.58in]{geometry}
+%%FIT%%
+\usepackage{fontspec,xcolor,enumitem,needspace}
+\usepackage[hidelinks]{hyperref}
+%%WATERMARK%%
+\hypersetup{pdftitle={%%PDFTITLE%%},pdfauthor={%%PDFAUTHOR%%}}
+\renewcommand{\familydefault}{\sfdefault}
+\definecolor{ink}{HTML}{0F172A}
+\definecolor{accent}{HTML}{0F4C81}
+\definecolor{muted}{HTML}{475569}
+\definecolor{rule}{HTML}{CBD5E1}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{1.5em}
+\raggedright\raggedbottom
+\newlist{cvbullets}{itemize}{1}
+\setlist[cvbullets]{label=\textbullet,leftmargin=1.15em,itemsep=1.3pt,topsep=1.8pt,parsep=0pt,partopsep=0pt}
+\newcommand{\cvsep}{\hspace{0.42em plus 0.15em minus 0.1em}{\color{muted}\textbar}\hspace{0.42em plus 0.15em minus 0.1em}\allowbreak}
+\newcommand{\cvheader}[3]{{\fontsize{20}{24}\selectfont\bfseries\color{ink} #1}\par
+  \ifx\relax#2\relax\else\vspace{2pt}{\fontsize{10.5}{13}\selectfont\color{accent}#2}\par\fi
+  \vspace{3pt}{\footnotesize\color{muted}#3}\par\vspace{4pt}{\color{accent}\hrule height 1pt}\vspace{-2pt}}
+\newcommand{\cvsection}[1]{\needspace{4\baselineskip}\addvspace{9.5pt}
+  {\bfseries\color{accent}\MakeUppercase{#1}}\par\nobreak\vspace{1.8pt}{\color{rule}\hrule height .6pt}\nobreak\vspace{4.2pt}}
+\newcommand{\cventry}[3]{\needspace{3\baselineskip}\addvspace{5.5pt}
+  {\bfseries\color{ink}#1}\hspace{0.8em plus 1fill}{\small\color{muted}\mbox{#3}}\par\nobreak
+  \ifx\relax#2\relax\else{\small\itshape\color{muted}#2}\par\nobreak\fi}
+\newcommand{\cvpara}[1]{#1\par\vspace{2.5pt}}
+\newcommand{\cvskill}[2]{{\bfseries\color{ink}#1:}\enspace #2\par\vspace{1.5pt}}
+\begin{document}
+\color{ink}
+%%BODY%%
+\end{document}

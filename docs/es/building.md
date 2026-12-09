@@ -35,7 +35,7 @@ Las ejecuciones sintéticas **no** se guardan en la tabla `postings` (solo se gu
 
 ## Múltiples plantillas y reconstrucción individual
 
-Cuando omites `TEMPLATE` y `PROVIDER`, Cvelio redacta las tres plantillas en paralelo (`corporate`, `engineering`, `academic`), repartiendo los proveedores con clave activa de forma aleatoria.
+Cuando omites `TEMPLATE` y `PROVIDER`, Cvelio redacta las tres plantillas en paralelo (`corporate`, `engineering`, `modern`), repartiendo los proveedores con clave activa de forma aleatoria.
 
 Para regenerar un solo estilo con un proveedor específico:
 
@@ -54,7 +54,7 @@ Los PDFs se guardan limpios (sin archivos `.tex`, `.aux` ni `.log`) en:
 Cuando no indicas `COMPANY` en modo `ROLE=`, los PDFs se guardan en `~/Desktop/cvelio/roles/`. En servidores sin escritorio, Cvelio usa `~/cvelio/`. Puedes cambiar esta ruta con `OUT=`, `$CVELIO_OUT` o `output_dir` en `~/.config/cvelio/config.yaml`.
 
 - **Primera compilación**: se guarda directamente en la carpeta de la plantilla.
-- **Nombre reutilizado**: Cvelio mueve de forma atómica el PDF anterior a una subcarpeta con su fecha de modificación (`YYYY-MM-DD/`) y guarda el nuevo bajo la fecha local actual (`YYYY-MM-DD/` o `YYYY-MM-DD-2/`). Ambos conservan el mismo nombre de archivo.
+- **Nombre reutilizado**: Cvelio mueve de forma atómica el PDF anterior a una subcarpeta con su fecha de modificación (`YYYY-MM-DD/`) y guarda el nuevo bajo la fecha local actual (`YYYY-MM-DD/` o `YYYY-MM-DD-2/`). Pasa `OVERWRITE=1` (`--overwrite`) si prefieres sobrescribir el PDF existente en su lugar.
 - **Seguridad concurrente**: la publicación bloquea el directorio destino con `fcntl.flock`, preservando todos los PDFs incluso en ejecuciones simultáneas.
 - **`FILE_ROLE`**: si una vacante nueva usa un título ligeramente distinto para la misma postulación, define `FILE_ROLE="Backend Engineer"` para mantener el nombre del archivo sin dejar de adaptar el CV al nuevo texto.
 

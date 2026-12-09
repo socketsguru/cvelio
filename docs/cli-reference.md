@@ -28,11 +28,12 @@ description: Complete reference of Makefile commands, cvelio subcommands, flags,
 | `ROLE` | `--role` | none | Target title for the PDF filename. Without a pasted posting, use it to synthesize a role brief. |
 | `FILE_ROLE` | `--file-role` | `ROLE` or inferred title | Override the role portion of the PDF filename |
 | `MARKET` | `--market` | `Global / Remote` | Region, city, or work mode for `ROLE=` |
-| `TEMPLATE` | `-t`, `--template` | all 3 | `corporate`, `engineering`, or `academic` |
+| `TEMPLATE` | `-t`, `--template` | all 3 | `corporate`, `engineering`, or `modern` |
 | `PROVIDER` | `--provider` | shuffled available | `anthropic`, `gemini`, or `openrouter` |
 | `MODEL` | `--model` | provider default | Override model name |
 | `FILL` | `--fill` | `0.8` | Target match / gap-filling policy (`0` strict, `0.01–0.8` bridge toward target, `>0.8` aspirational draft) |
 | `FORCE=1` | `--force` | off | Omit `DRAFT` watermark when `FILL > watermark_fill` |
+| `OVERWRITE=1` | `--overwrite` | off | Replace an existing PDF in place instead of creating dated folders |
 | `LANGUAGE` | `--lang` | `English` | Resume and analysis language |
 | `PAGES` | `--pages` | template default (`2`) | Target page count (`1` or `2`) |
 | `OUT` | `-o`, `--out` | `~/Desktop/cvelio` (fallback `~/cvelio`) | Output root directory |

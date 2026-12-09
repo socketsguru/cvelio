@@ -55,4 +55,4 @@ O genera un CV a partir de un rol genérico sin vacante:
 make cv ROLE="Senior Backend Engineer" MARKET="LATAM hybrid"
 ```
 
-Si omites `TEMPLATE` y `PROVIDER`, Cvelio redacta las tres plantillas (`corporate`, `engineering`, `academic`), compila PDFs limpios en `output/<empresa>/<plantilla>/` y muestra una tabla comparativa determinista en tu terminal.
+Si omites `TEMPLATE` y `PROVIDER`, Cvelio redacta las tres plantillas (`corporate`, `engineering`, `modern`), compila PDFs limpios en `~/Desktop/cvelio/<empresa>/<plantilla>/` y muestra una tabla comparativa determinista en tu terminal.

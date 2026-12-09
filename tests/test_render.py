@@ -14,6 +14,8 @@ def test_tex_escapes_everything_latex_could_run():
     assert render.tex("50% of C# & $5 {x} a_b ~ ^ \\input") == (
         r"50\% of C\# \& \$5 \{x\} a\_b \textasciitilde{} \textasciicircum{} \textbackslash{}input"
     )
+    assert render.tex("Run `make test` at IPN, [withheld]") == "Run make test at IPN"
+    assert render.tex("[withheld] - Secret") == "Secret"
 
 
 def test_contact_formats_emails_urls_and_plain_text():
@@ -138,6 +140,19 @@ def test_build_pdf_handles_leftover_last_page_and_cleans_scratch_on_error(monkey
     with pytest.raises(RuntimeError, match="boom"):
         render.build_pdf(resume, TEMPLATES["corporate"], target, pages=1)
     assert not target.with_name(target.name + ".fit").exists()
+
+
+@pytest.mark.integration
+def test_publish_pdf_overwrite_replaces_in_place_without_dated_folders(tmp_path):
+    target = tmp_path / "resume.pdf"
+    target.write_bytes(b"old PDF")
+    staged = tmp_path / "staged.pdf"
+    staged.write_bytes(b"new PDF")
+
+    published = render.publish_pdf(staged, target, overwrite=True)
+    assert published == target
+    assert target.read_bytes() == b"new PDF"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 @pytest.mark.integration

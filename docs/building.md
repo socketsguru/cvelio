@@ -35,7 +35,7 @@ Synthetic runs are **not** written back into the `postings` table (only saved as
 
 ## Multi-template runs and single-style rebuilds
 
-When both `TEMPLATE` and `PROVIDER` are omitted, Cvelio drafts all three templates in parallel (`corporate`, `engineering`, `academic`), assigning each template a provider shuffled from the ones with active keys.
+When both `TEMPLATE` and `PROVIDER` are omitted, Cvelio drafts all three templates in parallel (`corporate`, `engineering`, `modern`), assigning each template a provider shuffled from the ones with active keys.
 
 To rebuild just one style with a specific provider:
 
@@ -54,7 +54,7 @@ PDFs are published with zero `.tex`, `.aux`, or `.log` clutter at:
 When no `COMPANY` is given in `ROLE=` mode, resumes are saved under `~/Desktop/cvelio/roles/`. On headless systems without a Desktop directory, Cvelio falls back to `~/cvelio/`. Override anytime with `OUT=`, `$CVELIO_OUT`, or `output_dir` in `~/.config/cvelio/config.yaml`.
 
 - **First build**: written directly in the template folder.
-- **Reused filename**: Cvelio atomically moves the previous PDF into a subfolder named after its file modification date (`YYYY-MM-DD/`) and saves the new PDF under today's date (`YYYY-MM-DD/` or `YYYY-MM-DD-2/`). Both keep the exact same clean filename.
+- **Reused filename**: Cvelio atomically moves the previous PDF into a subfolder named after its file modification date (`YYYY-MM-DD/`) and saves the new PDF under today's date (`YYYY-MM-DD/` or `YYYY-MM-DD-2/`). Pass `OVERWRITE=1` (`--overwrite`) to replace the existing PDF in place instead.
 - **Concurrent safety**: publication locks the target directory via `fcntl.flock`, preserving every PDF even during parallel runs.
 - **`FILE_ROLE`**: if a new posting has a slightly different title than an earlier build for the same application, set `FILE_ROLE="Backend Engineer"` to keep the filename consistent while tailoring to the new posting.
 

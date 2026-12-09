@@ -1,6 +1,6 @@
 ---
 title: Templates & Page Fitting
-description: Explore the corporate, engineering, and academic LaTeX templates and how Cvelio fits resumes cleanly onto target pages.
+description: Explore the corporate, engineering, and modern LaTeX templates and how Cvelio fits resumes cleanly onto target pages.
 ---
 
 All three templates compile through **Tectonic** using `fontspec`'s default **Latin Modern** typeface, clickable `mailto:` and `https://` links, and strict LaTeX escaping (`# $ % & _ { } ~ ^ \`) so model text can never execute LaTeX commands.
@@ -9,9 +9,9 @@ All three templates compile through **Tectonic** using `fontspec`'s default **La
 
 | Template | Default length | Base size | Visual & writing style |
 | --- | --- | --- | --- |
-| `corporate` *(default)* | 2 pages | 11 pt | Centered header, black ink, ruled uppercase headings. Formal tone emphasizing scale, reliability, compliance, and cross-team delivery. |
+| `corporate` *(default)* | 2 pages | 10.5 pt | Centered serif header, black ink, ruled uppercase headings, `.72in` margins. Formal tone emphasizing scale, reliability, compliance, and cross-team delivery. |
 | `engineering` | 2 pages | 10.5 pt | Left-aligned `#111827` ink, `#334155` slate rules, denser `.68in` margins. Direct high-signal tone emphasizing architecture, latency/reliability numbers, and shipped projects. |
-| `academic` | 2 pages | 11 pt | Centered small-caps header, `#7A1F2B` burgundy rules, generous `1in` margins, page numbers enabled. Sober tone emphasizing education, research, publications, and teaching. |
+| `modern` | 2 pages | 10 pt | Clean Latin Modern Sans-Serif, left-aligned `#0F4C81` navy header rule and headings, `.70in` margins. Crisp outcomes-first tone tailored for startups, product, AI, and customer-facing roles. |
 
 List available templates anytime with:
 

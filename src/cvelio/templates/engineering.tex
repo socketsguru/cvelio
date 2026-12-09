@@ -13,18 +13,19 @@
 \definecolor{muted}{HTML}{4B5563}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{1.5em}
 \raggedright\raggedbottom
 \newlist{cvbullets}{itemize}{1}
 \setlist[cvbullets]{label=\textbullet,leftmargin=1.15em,itemsep=1.2pt,topsep=1.5pt,parsep=0pt,partopsep=0pt}
-\newcommand{\cvsep}{\enspace{\color{muted}\textbar}\enspace}
-\newcommand{\cvheader}[3]{{\fontsize{21}{25}\selectfont\bfseries\color{ink} #1}\par
-  \ifx\relax#2\relax\else\vspace{2pt}{\large\color{slate}#2}\par\fi
-  \vspace{3pt}{\small\color{muted}#3}\par\vspace{-2pt}}
+\newcommand{\cvsep}{\hspace{0.42em plus 0.15em minus 0.1em}{\color{muted}\textbar}\hspace{0.42em plus 0.15em minus 0.1em}\allowbreak}
+\newcommand{\cvheader}[3]{{\fontsize{20}{24}\selectfont\bfseries\color{ink} #1}\par
+  \ifx\relax#2\relax\else\vspace{2pt}{\fontsize{10.5}{13}\selectfont\color{slate}#2}\par\fi
+  \vspace{3pt}{\footnotesize\color{muted}#3}\par\vspace{-2pt}}
 \newcommand{\cvsection}[1]{\needspace{4\baselineskip}\addvspace{9pt}
   {\bfseries\color{slate}\MakeUppercase{#1}}\par\nobreak\vspace{1.5pt}{\color{slate}\hrule height .5pt}\nobreak\vspace{4pt}}
 \newcommand{\cventry}[3]{\needspace{3\baselineskip}\addvspace{5pt}
   {\bfseries\color{ink}#1}\ifx\relax#2\relax\else{\enspace{\color{muted}--}\enspace{\itshape #2}}\fi
-  \hfill{\small\color{muted}#3}\par\nobreak}
+  \hspace{0.8em plus 1fill}{\small\color{muted}\mbox{#3}}\par\nobreak}
 \newcommand{\cvpara}[1]{#1\par\vspace{2.5pt}}
 \newcommand{\cvskill}[2]{{\bfseries\color{ink}#1:}\enspace #2\par\vspace{1.5pt}}
 \begin{document}

@@ -747,23 +747,20 @@ body {
   border-block-end-color: #334155;
 }
 
-/* Academic variant: centered small caps + #7A1F2B burgundy rules */
-.latex-sheet[data-style="academic"] .latex-header {
-  text-align: center;
+/* Modern variant: clean sans-serif + #0F4C81 deep navy accents */
+.latex-sheet[data-style="modern"] {
+  font-family: var(--font-sans);
 }
-.latex-sheet[data-style="academic"] h4 {
-  font-variant-caps: small-caps;
-  letter-spacing: 0.04em;
+.latex-sheet[data-style="modern"] .latex-header {
+  border-block-end: 1.5px solid #0f4c81;
+  padding-block-end: 0.5rem;
 }
-.latex-sheet[data-style="academic"] .latex-headline {
-  font-style: italic;
+.latex-sheet[data-style="modern"] .latex-headline {
+  color: #0f4c81;
 }
-.latex-sheet[data-style="academic"] .latex-sec {
-  font-variant-caps: small-caps;
-  font-weight: 600;
-  font-size: 0.92rem;
-  color: #7a1f2b;
-  border-block-end-color: #7a1f2b;
+.latex-sheet[data-style="modern"] .latex-sec {
+  color: #0f4c81;
+  border-block-end-color: #cbd5e1;
 }
 
 /* Privacy 2-col */

@@ -1,6 +1,6 @@
 ---
 title: Plantillas y ajuste de páginas
-description: Conoce las plantillas LaTeX corporate, engineering y academic y cómo Cvelio ajusta tus CVs al número de páginas objetivo.
+description: Conoce las plantillas LaTeX corporate, engineering y modern y cómo Cvelio ajusta tus CVs al número de páginas objetivo.
 ---
 
 Las tres plantillas se compilan con **Tectonic** usando la tipografía **Latin Modern** por defecto de `fontspec`, enlaces clicables (`mailto:` y `https://`) y escape estricto de LaTeX (`# $ % & _ { } ~ ^ \`) para que el texto del modelo nunca pueda ejecutar comandos LaTeX.
@@ -9,9 +9,9 @@ Las tres plantillas se compilan con **Tectonic** usando la tipografía **Latin M
 
 | Plantilla | Extensión base | Tamaño base | Estilo visual y de redacción |
 | --- | --- | --- | --- |
-| `corporate` *(por defecto)* | 2 páginas | 11 pt | Encabezado centrado, tinta negra, títulos en mayúsculas con línea divisoria. Tono formal enfocado en escala, confiabilidad, cumplimiento y coordinación entre equipos. |
+| `corporate` *(por defecto)* | 2 páginas | 10.5 pt | Encabezado serif centrado, tinta negra, títulos en mayúsculas con línea divisoria y márgenes `.72in`. Tono formal enfocado en escala, confiabilidad, cumplimiento y coordinación entre equipos. |
 | `engineering` | 2 páginas | 10.5 pt | Encabezado alineado a la izquierda en tinta `#111827`, líneas slate `#334155`, márgenes compactos `.68in`. Tono directo y de alta señal centrado en arquitectura, métricas de latencia/confiabilidad y proyectos entregados. |
-| `academic` | 2 páginas | 11 pt | Encabezado centrado en versalitas, líneas borgoña `#7A1F2B`, márgenes amplios de `1in`, numeración de página activada. Tono sobrio enfocado en educación, investigación, publicaciones y docencia. |
+| `modern` | 2 páginas | 10 pt | Tipografía limpia Latin Modern Sans-Serif, acentos en azul marino `#0F4C81` y márgenes `.70in`. Tono ágil orientado a resultados de producto, clientes e impacto en startups y equipos de IA. |
 
 Consulta la lista en cualquier momento con:
 

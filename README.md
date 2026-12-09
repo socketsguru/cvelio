@@ -18,7 +18,7 @@ Cvelio keeps a single YAML source of truth in `~/.config/cvelio/profile.yaml`. F
 ## Why Cvelio
 
 - **Privacy-first by architecture** — filters known personal identifiers and `private_values` before remote import, enrichment, and drafting. Cvelio restores the contact header locally and keeps technical evidence from private GitHub repositories.
-- **3 Latin Modern LaTeX templates** — `corporate`, `engineering`, and `academic`, with automatic font/margin page fitting and model-assisted trimming when needed.
+- **3 Latin Modern LaTeX templates** — `corporate`, `engineering`, and `modern`, with automatic font/margin page fitting and model-assisted trimming when needed.
 - **Target-driven gap policy (`FILL=0..1`)** — bridges plausible skill gaps toward ~80% match by default (`0.8`) while logging bridged claims for interview prep, blocks weak *"Familiar with"* phrasing, and stamps aggressive drafts (`> 0.8`) with a `DRAFT / UNVERIFIED CLAIMS` watermark unless `FORCE=1`.
 - **Deterministic local scoring** — extracts text straight from the compiled PDFs to compare Match directly against your `FILL` target alongside the literal profile-grounded baseline, with no extra LLM call.
 
@@ -61,7 +61,7 @@ make cv ROLE="Senior Backend Engineer" MARKET="LATAM hybrid" LANGUAGE=Spanish
 | `make cv ROLE="..."` | Set the filename title and, without a piped posting, synthesize a role brief into `roles/` |
 | `make report` | List saved CV runs from SQLite (`ID=`, `COMPANY=`, `ROLE=`, or `FILE=` for full scores & bridged claims) |
 | `make show` | Inspect exact paths of profile, evidence, and local SQLite database (`FULL=1` dumps all) |
-| `make templates` | List available LaTeX styles (`corporate`, `engineering`, `academic`) |
+| `make templates` | List available LaTeX styles (`corporate`, `engineering`, `modern`) |
 | `make doctor` | Verify Tectonic, profile validity, settings, output folder, SQLite DB, and configured API keys |
 | `make test` | Run all 147 unit, integration, and E2E tests with HTML branch coverage |
 | `make clean` | Clean caches, `.venv`, and `web/` + `docs-site/` build artifacts (never touches your resumes or `~/.config/cvelio/`) |

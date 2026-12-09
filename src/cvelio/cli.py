@@ -317,7 +317,7 @@ def cmd_build(args) -> None:
                     result = privacy.scrub(shorten(result, int(built.room * keep), provider, model))
                     built = render.build_pdf({**result["resume"], **identity}, template, staged, "letter", pages, watermark)
                 digest = hashlib.sha256(staged.read_bytes()).hexdigest()
-                pdf = render.publish_pdf(staged, pdf)
+                pdf = render.publish_pdf(staged, pdf, overwrite=args.overwrite)
         except (LLMError, OSError, RuntimeError) as error:
             say(f"  {paint('Failed', '1;31')} · {template.name} · {provider.name} ({error})")
             continue
@@ -556,6 +556,7 @@ def parser() -> argparse.ArgumentParser:
                         "0.8 (default) bridges plausible skill gaps toward ~80%% match, "
                         "and above 0.8 drafts an aspirational resume with watermark")
     p.add_argument("--force", action="store_true", help="above watermark_fill: omit the watermark")
+    p.add_argument("--overwrite", action="store_true", help="replace an existing PDF in place instead of versioning into dated folders")
     p.add_argument("--lang", default="English", help="language of the resume (default: English)")
     p.add_argument("--pages", type=int, choices=[1, 2], help="target length (default: the template's)")
     p.add_argument("-o", "--out", default=None,

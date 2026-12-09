@@ -6,7 +6,7 @@ RUN := uv run --quiet cvelio
 
 COMMON := $(if $(PROFILE),--profile "$(PROFILE)") $(if $(PROVIDER),--provider $(PROVIDER)) $(if $(MODEL),--model "$(MODEL)")
 BUILD  := $(if $(COMPANY),--company "$(COMPANY)") $(if $(ROLE),--role "$(ROLE)") $(if $(FILE_ROLE),--file-role "$(FILE_ROLE)") $(if $(MARKET),--market "$(MARKET)") \
-          $(if $(TEMPLATE),--template $(TEMPLATE)) $(if $(FILL),--fill $(FILL)) $(if $(FORCE),--force) \
+          $(if $(TEMPLATE),--template $(TEMPLATE)) $(if $(FILL),--fill $(FILL)) $(if $(FORCE),--force) $(if $(OVERWRITE),--overwrite) \
           $(if $(LANGUAGE),--lang "$(LANGUAGE)") $(if $(PAGES),--pages $(PAGES)) $(if $(OUT),--out "$(OUT)")
 REPORT := $(if $(ID),--id "$(ID)") $(if $(COMPANY),--company "$(COMPANY)") $(if $(ROLE),--role "$(ROLE)") \
           $(if $(FILE),--file "$(FILE)") $(if $(LIMIT),--limit "$(LIMIT)")
@@ -41,7 +41,7 @@ help:
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'ROLE="title"' 'Use this title in the filename; synthesize a brief if stdin is empty'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'FILE_ROLE="title"' 'Use this role in the PDF filename (still reads the posting)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'MARKET="region mode"' 'Market context for ROLE= (e.g. "LATAM hybrid", "US Remote")'
-	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'TEMPLATE=name' 'corporate | engineering | academic (default: all 3)'
+	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'TEMPLATE=name' 'corporate | engineering | modern (default: all 3)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'PROVIDER=name' 'anthropic | gemini | openrouter (default: random per template)'
 	@printf '    $(DIM)%-22s %s$(RESET)\n' '' 'Automatically uses top model (anthropic: claude-opus-5-5,'
 	@printf '    $(DIM)%-22s %s$(RESET)\n' '' 'gemini: gemini-3.8-flash, openrouter: anthropic/claude-opus-5.5)'
@@ -55,6 +55,7 @@ help:
 	@printf '    $(DIM)%-22s %s$(RESET)\n' '' '0.8 = bridges plausible skill gaps toward ~80% match (compared in Match)'
 	@printf '    $(DIM)%-22s %s$(RESET)\n' '' '1 = aspirational draft; watermarked above 0.8 (80% Pareto)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'FORCE=1' 'Omit the DRAFT watermark even when FILL > 0.8 (80%)'
+	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'OVERWRITE=1' 'Replace existing PDF in place instead of creating dated version folders'
 	@printf '\n'
 	@printf '  $(YELLOW)INSPECT & CLEAN$(RESET)\n'
 	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make report' 'List saved CV runs, winners, models, Match, Grounded & Study gap'

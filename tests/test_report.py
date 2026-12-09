@@ -88,14 +88,14 @@ def test_comparison_ignores_untracked_signals_supports_draft_partial_ties_and_re
     entries = [
         report.ComparisonResume("corporate", tmp_path / "corp.pdf", "Go", base),
         report.ComparisonResume("engineering", tmp_path / "eng.pdf", "Go", base),
-        report.ComparisonResume("academic", tmp_path / "acad.pdf", "Nothing", base),
+        report.ComparisonResume("modern", tmp_path / "mod.pdf", "Nothing", base),
     ]
     summary = report.comparison(entries, "We need Go.", "Built Go.", "Backend", draft=True)
     assert "Draft comparison · Backend" in summary
     assert "Recommended draft · corporate, engineering" in summary
     assert "corporate 100/100 100% 1/1 — —" in " ".join(summary.split())
-    assert "academic 0/100 0% 0/1 — —" in " ".join(summary.split())
-    assert "Go services (academic)" in summary
+    assert "modern 0/100 0% 0/1 — —" in " ".join(summary.split())
+    assert "Go services (modern)" in summary
 
 
 def test_comparison_keywords_only_excludes_declared_additions_from_backed_terms(tmp_path, raw_result):

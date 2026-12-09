@@ -22,7 +22,7 @@ TEMPLATES = {
             "corporate",
             "Large enterprises, banks, consultancies, government",
             2,
-            11,
+            10.5,
             "Audience: recruiters and hiring managers at a large, formal organisation. "
             "Tone: formal and measured, no contractions. Emphasise scale, "
             "reliability, compliance, security, process and work across teams and stakeholders. "
@@ -30,7 +30,7 @@ TEMPLATES = {
         ),
         Template(
             "engineering",
-            "Tech companies, AI labs, and product engineering teams",
+            "Tech companies, AI labs, and systems/backend engineering teams",
             2,
             10.5,
             "Audience: engineering leads, staff/principal engineers, and CTOs. Tone: direct, "
@@ -41,16 +41,17 @@ TEMPLATES = {
             "in the profile or evidence), Education, Certifications.",
         ),
         Template(
-            "academic",
-            "Universities, research labs, grants, graduate programmes",
+            "modern",
+            "Startups, product & AI teams, and customer-facing technical roles",
             2,
-            11,
-            "Audience: a faculty or research hiring committee. Tone: precise and sober, no sales "
-            "language. Emphasise methods, rigour, research, publications, teaching and mentoring "
-            "where the profile has them; never invent academic output. "
-            "Section order: Research Interests or Summary, Education, Research and Professional "
-            "Experience, Publications, Teaching, Skills, Awards. Include only sections the "
-            "profile can fill.",
+            10,
+            "Audience: hiring managers, founders, and product or AI leaders at fast-moving tech "
+            "companies and startups. Tone: crisp, clear, and outcomes-first with zero buzzwords. "
+            "Emphasise shipped products, customer impact, measurable business outcomes, rapid "
+            "iteration, and cross-functional delivery. "
+            "Section order: Summary, Experience, Skills, Projects (use heading \"Projects\" or "
+            "\"Independent Projects\", never \"Selected Project\", when relevant projects exist "
+            "in the profile or evidence), Education, Certifications.",
         ),
     )
 }

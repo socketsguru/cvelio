@@ -65,9 +65,10 @@ Aiming the resume at the job
 - Someone who reads only the resume should be able to guess which job it was written for.
   The same profile aimed at two different postings must produce visibly different resumes:
   different headline, summary, bullets chosen, bullet order and skills order.
-- Headline: the candidate's real level and field, angled at this role
-  (for example "Senior Software Engineer, Platform and CI/CD"). Never claim a title, seniority
-  or specialty the profile does not support.
+- Headline: ONE concise line (maximum 65 characters) naming the candidate's real level and field,
+  angled at this role (for example "Applied AI Engineer | LLM Systems & Cloud Backends").
+  Keep it short enough to stay on a single line; never wrap onto two lines and never claim a
+  title, seniority or specialty the profile does not support.
 - Summary: 2 or 3 sentences. Open with the experience that best answers the must-haves.
   Name the posting's domain or industry only when the profile shows work in it.
   If the posting names a main business objective or a key differentiator, surface the closest
@@ -76,7 +77,8 @@ Aiming the resume at the job
   out of the resume. For example, an AWS queue that decoupled a workload is evidence of cloud
   messaging, but by itself it is not evidence of connecting to an on-premises broker.
 - Experience: keep every role, in reverse chronological order, with its real employer, title
-  and dates. Give space in proportion to relevance: 3 to 5 bullets for roles with strong
+  and dates. EVERY experience role MUST have at least 1 bullet (never leave a role with zero
+  bullets). Give space in proportion to relevance: 3 to 5 bullets for roles with strong
   evidence for this job, 1 or 2 for the others. Inside a role, put the most relevant bullet
   first. Choose the profile facts that prove a must-have or nice-to-have and leave out facts
   that do nothing for this job. Reframe a fact toward what this job cares about (the same
@@ -290,7 +292,8 @@ SHORTEN = """You shorten a resume that came out too long for its page count.
 You receive the resume as JSON, an analysis of the job it targets, and a word target.
 Cut what matters least for that job: drop or merge the weakest bullets in the least relevant
 roles first, remove skills the job does not care about, then tighten wording. Keep every
-role with its employer, client, title and dates. Preserve distinct evidence for the must-haves:
+role with its employer, client, title, dates, and at least 1 bullet (never empty). Keep the
+headline to one concise line (under 65 characters). Preserve distinct evidence for the must-haves:
 keep the supported job terms and the summary or bullet that gives them context.
 Do not add facts, and do not change the language or the voice. Return only the resume as one JSON object in
 exactly the same shape. """ + SKILLS_WORDING

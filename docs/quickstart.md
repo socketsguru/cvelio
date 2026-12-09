@@ -55,4 +55,4 @@ Or generate from a role title without a posting:
 make cv ROLE="Senior Backend Engineer" MARKET="US Remote"
 ```
 
-When `TEMPLATE` and `PROVIDER` are omitted, Cvelio drafts all three templates (`corporate`, `engineering`, `academic`), compiles clean PDFs under `output/<company>/<template>/`, and prints a deterministic comparison table in your terminal.
+When `TEMPLATE` and `PROVIDER` are omitted, Cvelio drafts all three templates (`corporate`, `engineering`, `modern`), compiles clean PDFs under `~/Desktop/cvelio/<company>/<template>/`, and prints a deterministic comparison table in your terminal.

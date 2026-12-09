@@ -28,11 +28,12 @@ description: Referencia completa de comandos Makefile, subcomandos cvelio, bande
 | `ROLE` | `--role` | ninguno | Título para el nombre del PDF. Si no se pega una vacante, se usa para sintetizar un brief. |
 | `FILE_ROLE` | `--file-role` | `ROLE` o título inferido | Sobrescribe el puesto en el nombre del PDF |
 | `MARKET` | `--market` | `Global / Remote` | Región, ciudad o modalidad para `ROLE=` |
-| `TEMPLATE` | `-t`, `--template` | las 3 | `corporate`, `engineering` o `academic` |
+| `TEMPLATE` | `-t`, `--template` | las 3 | `corporate`, `engineering` o `modern` |
 | `PROVIDER` | `--provider` | aleatorio disponible | `anthropic`, `gemini` u `openrouter` |
 | `MODEL` | `--model` | modelo del proveedor | Sobrescribe el nombre del modelo |
 | `FILL` | `--fill` | `0.8` | Meta de match / política de brechas (`0` estricta, `0.01–0.8` cubre brechas hacia el objetivo, `>0.8` borrador aspiracional) |
 | `FORCE=1` | `--force` | desactivado | Omite la marca de agua `DRAFT` cuando `FILL > watermark_fill` |
+| `OVERWRITE=1` | `--overwrite` | desactivado | Sobrescribe el PDF existente en su lugar en vez de crear subcarpetas por fecha |
 | `LANGUAGE` | `--lang` | `English` | Idioma del CV y del análisis |
 | `PAGES` | `--pages` | defecto de plantilla (`2`) | Extensión objetivo (`1` o `2`) |
 | `OUT` | `-o`, `--out` | `~/Desktop/cvelio` (fallback `~/cvelio`) | Directorio raíz de salida |
