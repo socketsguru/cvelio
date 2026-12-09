@@ -12,8 +12,9 @@ description: Referencia completa de comandos Makefile, subcomandos cvelio, bande
 | `make init FROM="cv.pdf notas.md"` | Importa documentos existentes a `profile.yaml` (`FORCE=1` reemplaza) |
 | `make enrich` | Actualiza evidencia de GitHub y LinkedIn en `~/.config/cvelio/evidence/` |
 | `pbpaste \| make cv` | Adapta las 3 plantillas a partir de la vacante en portapapeles |
-| `make cv ROLE="..." MARKET="..."` | Adapta desde un brief sintetizado usando tu historial local |
-| `make show` | Lista rutas, líneas y tamaños de config, perfil, evidencia e historial (`FULL=1` imprime el texto combinado) |
+| `make cv ROLE="..." MARKET="..."` | Adapta desde un brief sintetizado usando tu historial SQLite local |
+| `make report` | Consulta corridas guardadas, ganadores, modelos y scores (`ID=`, `COMPANY=`, `ROLE=` o `FILE=`) |
+| `make show` | Lista rutas y tamaños de config, perfil, evidencia y base SQLite (`FULL=1` imprime el texto combinado) |
 | `make templates` | Lista las plantillas LaTeX disponibles |
 | `make doctor` | Verifica Tectonic, validez del perfil, ajustes, claves API y tokens opcionales |
 | `make test` | Ejecuta pruebas unitarias, integración y E2E con reporte HTML de cobertura |

@@ -9,7 +9,7 @@ description: Cómo procesa Cvelio perfiles, aísla datos personales, compila PDF
 flowchart TD
     subgraph LOCAL_IN["1 · Fuentes locales (~/.config/cvelio/)"]
         P[("profile.yaml\n+ evidence/*.yaml")]:::store
-        H[("history.jsonl")]:::store
+        H[("cvelio.db\n(SQLite)")]:::store
         J(["Vacante o brief ROLE="]):::input
     end
 
@@ -27,8 +27,8 @@ flowchart TD
         L[["Motor Tectonic LaTeX\nPDF en Latin Modern"]]:::render
         FIT{"¿Cabe en las páginas?"}:::decision
         S("Pasada de recorte\nmáx. 2x, anónima"):::trim
-        PUB[("Publicación atómica con flock\noutput/empresa/plantilla/*.pdf")]:::output
-        CMP(["Comparación determinista de PDFs\n70% Req · 20% Respaldados · 10% Ejemplos"]):::output
+        PUB[("Publicación atómica con flock\n~/Desktop/cvelio/empresa/plantilla/*.pdf")]:::output
+        CMP(["Comparación determinista de PDFs\n70% Req · 20% Keywords · 10% Ejemplos\n-> Guardado en cvelio.db"]):::output
     end
 
     P ==> R
@@ -57,14 +57,14 @@ flowchart TD
 
 ## Módulos principales
 
-- **`src/cvelio/cli.py`** — CLI, prompts interactivos (`init`, `enrich`, `build`, `show`, `templates`, `doctor`), ejecución en paralelo de variantes y bitácora de procedencia.
+- **`src/cvelio/cli.py`** — CLI, prompts interactivos (`init`, `enrich`, `build`, `report`, `show`, `templates`, `doctor`), ejecución en paralelo de variantes y registro en SQLite.
 - **`src/cvelio/profile.py`** — Validación de `profile.yaml`, importación de PDFs/texto (`pypdf`) y redacción local de identidad (`for_tailoring`).
 - **`src/cvelio/enrich.py`** — Paginación y metadatos de GitHub REST, obtención de perfil y publicaciones de LinkedIn vía Apify, poda de JSON, digestión en lotes y carga de evidencia.
 - **`src/cvelio/llm.py`** — Clientes HTTP sin SDK para Anthropic, Gemini y OpenRouter con reintentos y extracción tolerante de JSON.
 - **`src/cvelio/tailor.py`** — Prompts, políticas de brechas, síntesis de briefs para `ROLE=`, normalización, validación de redacción débil y recorte.
 - **`src/cvelio/render.py`** — Escape de LaTeX, generación de documentos, compilación con Tectonic, ciclo de ajuste tipográfico y publicación atómica con `fcntl.flock`.
 - **`src/cvelio/report.py`** — Coincidencia determinista por término completo, auditoría de términos no verificados, reportes Markdown y rúbrica comparativa entre PDFs.
-- **`src/cvelio/history.py`** — Bitácoras JSONL seguras ante concurrencia para análisis de vacantes (`history.jsonl`) y procedencia (`.cvelio-builds.jsonl`), más emparejamiento de roles.
+- **`src/cvelio/history.py`** — Base SQLite local en modo WAL (`~/.config/cvelio/cvelio.db`) para análisis de vacantes, corridas comparativas, PDFs con scores/modelos/SHA-256 y emparejamiento de roles.
 - **`src/cvelio/config.py`** — Configuración de usuario (`~/.config/cvelio/config.yaml`), secretos en AWS SSM Parameter Store y resolución en cascada del token de GitHub.
 
 ## Pruebas y cobertura

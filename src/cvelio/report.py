@@ -32,6 +32,17 @@ class ComparisonResume:
     path: Path
     text: str
     result: dict
+    provider: str = ""
+    model: str = ""
+    pages: int = 0
+    sha256: str = ""
+    published_as: str = ""
+
+
+def _model_label(provider: str, model: str) -> str:
+    if provider and model:
+        return f"{provider}/{model}"
+    return model or provider
 
 
 def styled(text: str, code: str, *, color: bool) -> str:
@@ -64,11 +75,11 @@ def _requirement_points(rules: dict, matches) -> dict[str, int]:
     return points
 
 
-def comparison(resumes: list[ComparisonResume], posting: str, profile: str, target: str, *,
-               fill: float | None = None, synthetic: bool = False, draft: bool = False, color: bool = False) -> str:
-    """Compare completed PDFs against shared text signals and the FILL target, with no extra model call."""
+def evaluate(resumes: list[ComparisonResume], posting: str, profile: str, target: str, *,
+             fill: float | None = None, synthetic: bool = False, draft: bool = False) -> dict | None:
+    """Compute deterministic per-template scores and run-level metadata for storage and display."""
     if not resumes:
-        return ""
+        return None
 
     strict = fill is not None and fill == 0
     target_pct = None if (fill is None or fill == 0) else round(fill * 100)
@@ -83,10 +94,25 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
     required = len(rules)
     source = "role brief" if synthetic else "job posting"
     title = "Draft comparison" if draft else "CV comparison"
-    lines = [styled(f"{title} · {target} ({source})", "1;36", color=color)]
 
     if not (total or required):
-        return "\n".join([*lines, "No comparable keywords or requirements were found in the source."])
+        return {
+            "empty": True,
+            "title": title,
+            "target": target,
+            "source": source,
+            "target_pct": target_pct,
+            "baseline": 0,
+            "profile_reqs_full": 0,
+            "profile_reqs_partial": 0,
+            "reqs_total": 0,
+            "keywords_total": 0,
+            "leaders": [],
+            "rows": [],
+            "missed": {},
+            "gaps": [],
+            "bridged": [],
+        }
 
     def backed_by_profile(term):
         return contains(profile, term)
@@ -104,16 +130,7 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         return 100 * (70 * fit + 20 * term_fit + 10 * example_fit) / available_weight
 
     ceiling = alignment(profile_points, profile_terms, profile_terms)
-    profile_detail = f" · {profile_full}/{required} requirements, {profile_partial} partial" if required else ""
-    if target_pct is not None:
-        header_line = f"  Profile baseline {round(ceiling)}/100{profile_detail} · Target FILL {target_pct}%"
-        table_header = f"  {'Template':<14}{'Match':>7}{'vs FILL':>10}{'Grounded':>10}{'Study gap':>11}{'Reqs':>11}{'Keywords':>10}{'Examples':>10}"
-    else:
-        header_line = f"  Profile evidence ceiling {round(ceiling)}/100{profile_detail}"
-        table_header = f"  {'Template':<14}{'Match':>7}{'Evidence used':>15}{'Reqs':>11}{'Backed':>9}{'Examples':>10}"
-    lines += [header_line, "", styled(table_header, "1;36", color=color)]
-
-    scores = []
+    rows = []
     for resume in resumes:
         additions = [entry["claim"] for entry in resume.result.get("added", [])]
 
@@ -137,37 +154,135 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         grounded_points = _requirement_points(rules, backed)
         score = alignment(points, len(matched_terms), len(example_terms))
         grounded_score = alignment(grounded_points, len(backed_terms), len(backed_examples))
-        scores.append((score, grounded_score, resume.template, points, grounded_points,
-                       len(matched_terms), len(example_terms), additions, ungrounded_terms))
+        extra_terms = [
+            term for term in ungrounded_terms
+            if not any(contains(claim, term) or contains(term, claim) for claim in additions)
+        ]
+        all_bridged = list(dict.fromkeys([*additions, *extra_terms])) if target_pct is not None else []
+        rows.append({
+            "template": resume.template,
+            "provider": resume.provider,
+            "model": resume.model,
+            "path": str(resume.path),
+            "published_as": resume.published_as,
+            "sha256": resume.sha256,
+            "pages": resume.pages,
+            "score": score,
+            "match": round(score),
+            "grounded_score": grounded_score,
+            "grounded": round(grounded_score),
+            "study_gap": max(0, round(score) - round(grounded_score)),
+            "reqs_complete": sum(value == 2 for value in points.values()),
+            "reqs_partial": sum(value == 1 for value in points.values()),
+            "keywords_matched": len(matched_terms),
+            "examples_matched": len(example_terms),
+            "grounded_points": grounded_points,
+            "bridged_claims": all_bridged,
+        })
 
-    scores.sort(key=lambda item: (round(item[0]), round(item[1])), reverse=True)
-    best = round(scores[0][0])
-    best_grounded = round(scores[0][1])
-    leaders = [name for score, _, name, *_ in scores if round(score) == best]
-    for score, grounded_score, name, points, _, term_count, example_count, _, _ in scores:
-        complete = sum(value == 2 for value in points.values())
-        partial = sum(value == 1 for value in points.values())
-        requirements = f"{complete}/{required}" if required else "—"
-        if partial:
-            requirements += f" +{partial}"
-        term_label = f"{term_count}/{total}" if total else "—"
-        example_label = f"{example_count}/{total}" if total else "—"
-        match = f"{round(score)}/100"
+    rows.sort(key=lambda item: (item["match"], item["grounded"]), reverse=True)
+    best = rows[0]["match"]
+    leaders = [row["template"] for row in rows if row["match"] == best]
+    for row in rows:
+        row["is_recommended"] = row["template"] in leaders
+
+    missed = {}
+    for row in rows:
+        for label, value in row["grounded_points"].items():
+            if value < profile_points[label]:
+                missed.setdefault(label, []).append(row["template"])
+
+    gaps = [label for label, value in profile_points.items() if value < 2]
+    bridged = list(dict.fromkeys(
+        claim for row in rows if row["is_recommended"] for claim in row["bridged_claims"]
+    )) if target_pct is not None else []
+
+    return {
+        "empty": False,
+        "title": title,
+        "target": target,
+        "source": source,
+        "target_pct": target_pct,
+        "ceiling": ceiling,
+        "baseline": round(ceiling),
+        "profile_reqs_full": profile_full,
+        "profile_reqs_partial": profile_partial,
+        "reqs_total": required,
+        "keywords_total": total,
+        "leaders": leaders,
+        "rows": rows,
+        "missed": missed,
+        "gaps": gaps,
+        "bridged": bridged,
+    }
+
+
+def render_evaluation(data: dict | None, *, color: bool = False) -> str:
+    """Format an evaluated (or hydrated from SQLite) comparison into terminal lines."""
+    if not data:
+        return ""
+    lines = [styled(f"{data['title']} · {data['target']} ({data['source']})", "1;36", color=color)]
+    if data.get("empty"):
+        return "\n".join([*lines, "No comparable keywords or requirements were found in the source."])
+
+    target_pct = data["target_pct"]
+    required = data["reqs_total"]
+    total = data["keywords_total"]
+    ceiling = data.get("ceiling", data["baseline"])
+    ceiling_int = data["baseline"]
+    rows = data["rows"]
+    leaders = data["leaders"]
+    has_models = any(row.get("provider") or row.get("model") for row in rows)
+    model_hdr = f"  {'Model'}" if has_models else ""
+
+    profile_detail = (
+        f" · {data['profile_reqs_full']}/{required} requirements, {data['profile_reqs_partial']} partial"
+        if required else ""
+    )
+    if target_pct is not None:
+        header_line = f"  Profile baseline {ceiling_int}/100{profile_detail} · Target FILL {target_pct}%"
+        table_header = (
+            f"  {'Template':<14}{'Match':>7}{'vs FILL':>10}{'Grounded':>10}{'Study gap':>11}"
+            f"{'Reqs':>11}{'Keywords':>10}{'Examples':>10}{model_hdr}"
+        )
+    else:
+        header_line = f"  Profile evidence ceiling {ceiling_int}/100{profile_detail}"
+        table_header = (
+            f"  {'Template':<14}{'Match':>7}{'Evidence used':>15}{'Reqs':>11}{'Backed':>9}{'Examples':>10}{model_hdr}"
+        )
+    lines += [header_line, "", styled(table_header, "1;36", color=color)]
+
+    for row in rows:
+        name = row["template"]
+        requirements = f"{row['reqs_complete']}/{required}" if required else "—"
+        if required and row["reqs_partial"]:
+            requirements += f" +{row['reqs_partial']}"
+        term_label = f"{row['keywords_matched']}/{total}" if total else "—"
+        example_label = f"{row['examples_matched']}/{total}" if total else "—"
+        match = f"{row['match']}/100"
+        model_col = f"  {_model_label(row.get('provider', ''), row.get('model', ''))}" if has_models else ""
         if target_pct is not None:
-            delta = round(score) - target_pct
+            delta = row["match"] - target_pct
             vs_fill = f"{delta:+d}%" if delta else "hit"
-            grounded = f"{round(grounded_score)}/100"
-            study_gap = round(score) - round(grounded_score)
+            grounded = f"{row['grounded']}/100"
+            study_gap = row["study_gap"]
             gap_label = f"+{study_gap} pts" if study_gap > 0 else "0"
-            row = f"  {name:<14}{match:>7}{vs_fill:>10}{grounded:>10}{gap_label:>11}{requirements:>11}{term_label:>10}{example_label:>10}"
+            line = (
+                f"  {name:<14}{match:>7}{vs_fill:>10}{grounded:>10}{gap_label:>11}"
+                f"{requirements:>11}{term_label:>10}{example_label:>10}{model_col}"
+            )
         else:
-            used = f"{score / ceiling:.0%}" if ceiling else "—"
-            row = f"  {name:<14}{match:>7}{used:>15}{requirements:>11}{term_label:>9}{example_label:>10}"
-        lines.append(styled(row, "1;32", color=color and name in leaders))
+            score_val = row.get("score", row["match"])
+            used = f"{score_val / ceiling:.0%}" if ceiling else "—"
+            line = f"  {name:<14}{match:>7}{used:>15}{requirements:>11}{term_label:>9}{example_label:>10}{model_col}"
+        lines.append(styled(line, "1;32", color=color and name in leaders))
 
-    if len(scores) > 1:
+    best = rows[0]["match"]
+    best_grounded = rows[0]["grounded"]
+    draft = data["title"].startswith("Draft")
+    if len(rows) > 1:
         label = "Recommended draft" if draft else "Recommended"
-        headline = "Tie on the measured criteria." if len(leaders) == len(scores) else f"{label} · {', '.join(leaders)}"
+        headline = "Tie on the measured criteria." if len(leaders) == len(rows) else f"{label} · {', '.join(leaders)}"
         if target_pct is not None:
             status = f"meets FILL {target_pct}% target" if best >= target_pct else f"below FILL {target_pct}% target ({best}/100)"
             headline += f" ({status})"
@@ -176,8 +291,6 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         status = f"Meets FILL {target_pct}% target ({best}/100)" if best >= target_pct else f"Below FILL {target_pct}% target ({best}/100)"
         lines += ["", "  " + styled(status, "1;32" if best >= target_pct else "33", color=color)]
 
-    # Actionable interpretation guide for every build
-    ceiling_int = round(ceiling)
     if target_pct is not None:
         if best < 75:
             match_note = (f"Match ({best}/100): Below 75 — consider another template, higher FILL, "
@@ -214,36 +327,139 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
             f"    • Baseline ({ceiling_int}/100): Max literal match from profile.yaml + evidence/ (FILL=0 strict).",
         ]
 
-    missed = {}
-    for _, _, name, _, grounded_points, _, _, _, _ in scores:
-        for label, value in grounded_points.items():
-            if value < profile_points[label]:
-                missed.setdefault(label, []).append(name)
-    if missed:
+    if data["missed"]:
         lines += ["", "  Available evidence to surface in the CV"]
-        lines.extend(f"    • {label} ({', '.join(names)})" for label, names in missed.items())
+        lines.extend(f"    • {label} ({', '.join(names)})" for label, names in data["missed"].items())
 
-    gaps = [label for label, value in profile_points.items() if value < 2]
-    if gaps:
+    if data["gaps"]:
         lines += ["", "  Profile needs more evidence for"]
-        lines.extend(f"    • {label}" for label in gaps)
+        lines.extend(f"    • {label}" for label in data["gaps"])
 
     if target_pct is not None:
-        declared = [claim for _, _, name, *_, adds, _ in scores if name in leaders for claim in adds]
-        extra_terms = [
-            term for _, _, name, *_, _, ungrounded in scores if name in leaders for term in ungrounded
-            if not any(contains(claim, term) or contains(term, claim) for claim in declared)
-        ]
-        bridged = list(dict.fromkeys([*declared, *extra_terms]))
-        if bridged:
+        if data["bridged"]:
             lines += ["", "  Bridged claims to prep for interviews (recommended)"]
-            lines.extend(f"    • {claim}" for claim in bridged)
+            lines.extend(f"    • {claim}" for claim in data["bridged"])
         lines += ["", styled(
             f"  Match scores the compiled PDF (70% Reqs, 20% Keywords, 10% Examples). vs FILL compares Match with FILL={target_pct}%.\n"
             "  Grounded shows literal profile backing; Study gap = Match − Grounded.", "2", color=color)]
     else:
         lines += ["", styled("  Match uses literal evidence. In Reqs, +N partials earn half credit each.\n"
                               "  Evidence used compares Match with your profile's ceiling.", "2", color=color)]
+    return "\n".join(lines)
+
+
+def comparison(resumes: list[ComparisonResume], posting: str, profile: str, target: str, *,
+               fill: float | None = None, synthetic: bool = False, draft: bool = False, color: bool = False) -> str:
+    """Compare completed PDFs against shared text signals and the FILL target, with no extra model call."""
+    data = evaluate(resumes, posting, profile, target, fill=fill, synthetic=synthetic, draft=draft)
+    return render_evaluation(data, color=color)
+
+
+def saved_run_view(run: dict, *, color: bool = False) -> str:
+    """Re-render a stored SQLite run (with scores, guide, bridged claims, and PDF paths)."""
+    builds = run.get("builds") or []
+    target = run.get("role") or "Target role"
+    if run.get("company"):
+        target += f" at {run['company']}"
+    source = "role brief" if run.get("source") == "synthetic" else "job posting"
+    fill = run.get("fill")
+    target_pct = None if (fill is None or fill == 0) else round(float(fill) * 100)
+    scored = [b for b in builds if b.get("match_score") is not None]
+    header = styled(f"Run #{run['id']} · {run['created_at'][:16].replace('T', ' ')}", "2", color=color)
+
+    if scored:
+        rows = [
+            {
+                "template": b["template"],
+                "provider": b["provider"],
+                "model": b["requested_model"],
+                "match": b["match_score"],
+                "grounded": b["grounded_score"] if b["grounded_score"] is not None else b["match_score"],
+                "study_gap": b["study_gap"] or 0,
+                "reqs_complete": b["reqs_complete"] or 0,
+                "reqs_partial": b["reqs_partial"] or 0,
+                "keywords_matched": b["keywords_matched"] or 0,
+                "examples_matched": b["examples_matched"] or 0,
+                "bridged_claims": b.get("bridged_claims") or [],
+                "is_recommended": b.get("is_recommended", False),
+            }
+            for b in scored
+        ]
+        data = {
+            "empty": False,
+            "title": "Draft comparison" if run.get("draft") else "CV comparison",
+            "target": target,
+            "source": source,
+            "target_pct": target_pct,
+            "baseline": run.get("baseline", 0),
+            "profile_reqs_full": run.get("profile_reqs_full", 0),
+            "profile_reqs_partial": run.get("profile_reqs_partial", 0),
+            "reqs_total": run.get("reqs_total", 0),
+            "keywords_total": run.get("keywords_total", 0),
+            "leaders": run.get("recommended_templates") or [rows[0]["template"]],
+            "rows": rows,
+            "missed": run.get("available_evidence") or {},
+            "gaps": run.get("profile_gaps") or [],
+            "bridged": run.get("bridged_claims") or [],
+        }
+        body = render_evaluation(data, color=color)
+    else:
+        body = run.get("report_text") or styled(f"CV comparison · {target} ({source})", "1;36", color=color)
+
+    lines = [header, body]
+    if builds:
+        matched_id = run.get("matched_build_id")
+        lines += ["", styled("  PDFs", "1;36", color=color)]
+        for b in builds:
+            pdf = Path(b["pdf_path"]) if b.get("pdf_path") else None
+            marker = " ← matched file" if matched_id and b["id"] == matched_id else ""
+            star = " ★" if b.get("is_recommended") else ""
+            missing = " (moved/deleted)" if pdf and not pdf.is_file() else ""
+            lines.append(f"    {b['template']:<12} {b.get('pdf_path') or b.get('published_as')}{star}{marker}{missing}")
+    return "\n".join(lines)
+
+
+def runs_summary_table(runs: list[dict], *, color: bool = False) -> str:
+    """Compact overview of saved CV runs for `cvelio report`."""
+    if not runs:
+        return "No saved CV runs yet. Build a resume with `make cv` first."
+    lines = [
+        styled("Saved CV runs (newest first)", "1;36", color=color),
+        "",
+        styled(
+            f"  {'ID':>3}  {'Date':<10}  {'Folder':<12}  {'Role':<26}  {'FILL':>4}  {'Base':>4}  "
+            f"{'Match':>5}  {'Grnd':>4}  {'Gap':>4}  {'Winner (template · model)'}",
+            "1;36", color=color,
+        ),
+    ]
+    for run in runs:
+        builds = run.get("builds") or []
+        winner = next((b for b in builds if b.get("is_recommended")), builds[0] if builds else None)
+        date_str = (run.get("created_at") or "")[:10]
+        folder = (run.get("company_dir") or run.get("company") or "-")[:12]
+        role = (run.get("role") or "-")[:26]
+        fill_str = f"{round(float(run.get('fill', 0)) * 100)}%"
+        base_str = str(run.get("baseline", 0))
+        if winner and winner.get("match_score") is not None:
+            match_str = str(winner["match_score"])
+            grnd_str = str(winner["grounded_score"]) if winner.get("grounded_score") is not None else "—"
+            gap_val = winner.get("study_gap")
+            gap_str = f"+{gap_val}" if gap_val else "0"
+            win_str = f"{winner['template']} · {_model_label(winner.get('provider', ''), winner.get('requested_model', ''))}"
+            good = winner["match_score"] >= max(75, round(float(run.get("fill", 0)) * 100))
+        else:
+            match_str = grnd_str = gap_str = "—"
+            win_str = winner["template"] if winner else "—"
+            good = False
+        row = (
+            f"  {run['id']:>3}  {date_str:<10}  {folder:<12}  {role:<26}  {fill_str:>4}  {base_str:>4}  "
+            f"{match_str:>5}  {grnd_str:>4}  {gap_str:>4}  {win_str}"
+        )
+        lines.append(styled(row, "1;32", color=color and good))
+    lines += [
+        "",
+        styled("  Inspect any run in full: make report ID=<id> | make report COMPANY=<folder> | make report ROLE=\"...\" | make report FILE=<pdf>", "2", color=color),
+    ]
     return "\n".join(lines)
 
 

@@ -11,7 +11,7 @@ Cvelio uses lightweight standard-library HTTP clients (`urllib.request`) with ze
 | --- | --- | --- | --- |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | `ANTHROPIC_BASE_URL` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-3.8-flash` | `GEMINI_BASE_URL` |
-| `openrouter` | `OPENROUTER_API_KEY` | `~openai/gpt-terra-latest` | `OPENROUTER_BASE_URL` |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-opus-5.5` | `OPENROUTER_BASE_URL` |
 
 When you pass `PROVIDER=anthropic` (or `gemini` / `openrouter`), Cvelio automatically selects that provider's default model.
 
@@ -57,5 +57,5 @@ aws_ssm:
     openrouter: openrouter
     apify: apify
 env:
-  OPENROUTER_MODEL: "~openai/gpt-terra-latest"
+  OPENROUTER_MODEL: "anthropic/claude-opus-5.5"
 ```

@@ -59,10 +59,11 @@ make cv ROLE="Senior Backend Engineer" MARKET="LATAM hybrid" LANGUAGE=Spanish
 | `make enrich` | Refresh GitHub (user + orgs, metadata/READMEs only) and LinkedIn evidence |
 | `pbpaste \| make cv` | Build all 3 LaTeX PDF templates into `~/Desktop/cvelio/<company>/<template>/` |
 | `make cv ROLE="..."` | Set the filename title and, without a piped posting, synthesize a role brief into `roles/` |
-| `make show` | Inspect exact paths of profile, evidence, and saved history (`FULL=1` dumps all) |
+| `make report` | List saved CV runs from SQLite (`ID=`, `COMPANY=`, `ROLE=`, or `FILE=` for full scores & bridged claims) |
+| `make show` | Inspect exact paths of profile, evidence, and local SQLite database (`FULL=1` dumps all) |
 | `make templates` | List available LaTeX styles (`corporate`, `engineering`, `academic`) |
-| `make doctor` | Verify Tectonic, profile validity, settings, output folder, and configured API keys |
-| `make test` | Run all 146 unit, integration, and E2E tests with HTML branch coverage |
+| `make doctor` | Verify Tectonic, profile validity, settings, output folder, SQLite DB, and configured API keys |
+| `make test` | Run all 147 unit, integration, and E2E tests with HTML branch coverage |
 | `make clean` | Clean caches, `.venv`, and `web/` + `docs-site/` build artifacts (never touches your resumes or `~/.config/cvelio/`) |
 
 ---

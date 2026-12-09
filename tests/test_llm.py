@@ -38,7 +38,7 @@ def test_pick_provider_precedence_and_errors(isolated_env, monkeypatch):
 
 
 def test_model_precedence(isolated_env, monkeypatch):
-    assert pick_model(PROVIDERS["openrouter"]) == "~openai/gpt-terra-latest"
+    assert pick_model(PROVIDERS["openrouter"]) == "anthropic/claude-opus-5.5"
     monkeypatch.setenv("CVELIO_MODEL", "global")
     monkeypatch.setenv("OPENROUTER_MODEL", "mine")
     assert pick_model(PROVIDERS["openrouter"]) == "mine"

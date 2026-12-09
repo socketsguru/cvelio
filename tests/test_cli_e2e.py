@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -145,11 +146,13 @@ def test_concurrent_cli_builds_preserve_versions_and_both_histories(tmp_path, lo
     assert all("Ana Torres" in text and "private@example.test" in text for text in extracted)
     assert all(any(model in text for text in extracted) for model in models)
     assert not list(output.rglob(".cvelio-*/*"))
-    builds = [json.loads(line) for line in (output / ".cvelio-builds.jsonl").read_text().splitlines()]
-    assert {row["requested_model"] for row in builds} == set(models)
-    posting_log = tmp_path / "config/cvelio/history.jsonl"
-    entries = [json.loads(line) for line in posting_log.read_text().splitlines()]
-    assert [row["company"] for row in entries] == ["Example Co"] * 3
+    db_path = tmp_path / "config/cvelio/cvelio.db"
+    assert db_path.is_file()
+    with sqlite3.connect(db_path) as conn:
+        builds = [row[0] for row in conn.execute("SELECT requested_model FROM builds").fetchall()]
+        postings = [row[0] for row in conn.execute("SELECT company FROM postings").fetchall()]
+    assert set(builds) == set(models)
+    assert postings == ["Example Co"] * 3
 
 
 @needs_tectonic
@@ -251,9 +254,11 @@ def test_cli_role_mode_with_gemini_synthesizes_brief_and_renders_pdf(tmp_path, l
     pdf = next((tmp_path / "output").rglob("*.pdf"))
     text = "".join(page.extract_text() for page in PdfReader(pdf).pages)
     assert "Ana Torres" in text and "private@example.test" in text
-    assert not (tmp_path / "config/cvelio/history.jsonl").exists()
-    builds = [json.loads(line) for line in (tmp_path / "output/.cvelio-builds.jsonl").read_text().splitlines()]
-    assert builds[0]["source"] == "synthetic" and builds[0]["brief_provider"] == "gemini"
+    db_path = tmp_path / "config/cvelio/cvelio.db"
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM postings").fetchone()[0] == 0
+        row = conn.execute("SELECT source, brief_provider FROM builds").fetchone()
+    assert row == ("synthetic", "gemini")
 
 
 def test_cli_init_show_templates_and_doctor_subcommands(tmp_path):

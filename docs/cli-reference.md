@@ -12,8 +12,9 @@ description: Complete reference of Makefile commands, cvelio subcommands, flags,
 | `make init FROM="cv.pdf notes.md"` | Import existing documents into `profile.yaml` (`FORCE=1` overwrites) |
 | `make enrich` | Refresh GitHub and LinkedIn evidence under `~/.config/cvelio/evidence/` |
 | `pbpaste \| make cv` | Tailor all 3 templates from clipboard posting |
-| `make cv ROLE="..." MARKET="..."` | Tailor from a synthesized role brief using local history |
-| `make show` | List paths, line counts, and sizes of config, profile, evidence, and history (`FULL=1` prints combined text) |
+| `make cv ROLE="..." MARKET="..."` | Tailor from a synthesized role brief using local SQLite history |
+| `make report` | List saved CV runs, winners, models, and scores (`ID=`, `COMPANY=`, `ROLE=`, or `FILE=`) |
+| `make show` | List paths and sizes of config, profile, evidence, and SQLite DB (`FULL=1` prints combined text) |
 | `make templates` | List available LaTeX templates |
 | `make doctor` | Check Tectonic, profile validity, settings, API keys, and optional tokens |
 | `make test` | Run unit, integration, and E2E tests with line + branch HTML coverage |

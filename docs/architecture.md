@@ -9,7 +9,7 @@ description: How Cvelio processes profiles, isolates personal identity, renders 
 flowchart TD
     subgraph LOCAL_IN["1 · Local Sources (~/.config/cvelio/)"]
         P[("profile.yaml\n+ evidence/*.yaml")]:::store
-        H[("history.jsonl")]:::store
+        H[("cvelio.db\n(SQLite)")]:::store
         J(["Job Posting or ROLE= Brief"]):::input
     end
 
@@ -27,8 +27,8 @@ flowchart TD
         L[["Tectonic LaTeX Engine\nLatin Modern PDF"]]:::render
         FIT{"Fits target pages?"}:::decision
         S("Shorten pass\nmax 2x, anonymous"):::trim
-        PUB[("Atomic flock Publish\noutput/company/template/*.pdf")]:::output
-        CMP(["Deterministic PDF Comparison\n70% Reqs · 20% Backed · 10% Examples"]):::output
+        PUB[("Atomic flock Publish\n~/Desktop/cvelio/company/template/*.pdf")]:::output
+        CMP(["Deterministic PDF Comparison\n70% Reqs · 20% Keywords · 10% Examples\n-> Saved in cvelio.db"]):::output
     end
 
     P ==> R
@@ -57,14 +57,14 @@ flowchart TD
 
 ## Module breakdown
 
-- **`src/cvelio/cli.py`** — Argument parsing, interactive prompts (`init`, `enrich`, `build`, `show`, `templates`, `doctor`), parallel variant orchestration, and provenance logging.
+- **`src/cvelio/cli.py`** — Argument parsing, interactive prompts (`init`, `enrich`, `build`, `report`, `show`, `templates`, `doctor`), parallel variant orchestration, and SQLite run logging.
 - **`src/cvelio/profile.py`** — Profile YAML validation, PDF/text source import (`pypdf`), and local identity/PII redaction (`for_tailoring`).
 - **`src/cvelio/enrich.py`** — GitHub REST pagination/metadata fetching, Apify LinkedIn profile & post fetching, JSON pruning, batched digestion, and evidence loading.
 - **`src/cvelio/llm.py`** — Zero-SDK HTTP clients for Anthropic, Gemini, and OpenRouter with backoff retries and JSON extraction.
 - **`src/cvelio/tailor.py`** — Prompts, gap policies, synthetic role-brief generation, JSON normalization, weak-wording enforcement, and resume shortening.
 - **`src/cvelio/render.py`** — LaTeX escaping, template rendering, Tectonic compilation, automatic font/margin fit loop, and atomic `fcntl.flock` versioned publishing.
 - **`src/cvelio/report.py`** — Deterministic whole-term matching, unverified-term auditing, Markdown fit reports, and multi-PDF comparison scoring.
-- **`src/cvelio/history.py`** — Thread/process-safe JSONL logs for posting analyses (`history.jsonl`) and build provenance (`.cvelio-builds.jsonl`), plus token-based role matching.
+- **`src/cvelio/history.py`** — Local WAL-mode SQLite store (`~/.config/cvelio/cvelio.db`) for job postings, CV comparison runs, scored PDF builds (with SHA-256 lookup), and token-based role matching.
 - **`src/cvelio/config.py`** — User settings (`~/.config/cvelio/config.yaml`), AWS SSM Parameter Store secret resolution, and GitHub token fallback chain.
 
 ## Testing & coverage

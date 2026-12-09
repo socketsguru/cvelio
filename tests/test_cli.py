@@ -279,8 +279,9 @@ def test_build_versions_existing_filename_with_new_posting_title(isolated_env, m
         f"{today}-2/{target.name}": b"new PDF",
     }
     assert history.load()[-1]["role"] == "Cloud Developer"
-    manifest = tmp_path / "out/.cvelio-builds.jsonl"
-    first, second, third = [json.loads(line) for line in manifest.read_text().splitlines()]
+    runs = history.list_runs(limit=10)
+    assert len(runs) == 3
+    third, second, first = (r["builds"][0] for r in runs)
     assert first["published_as"].endswith(target.name)
     assert second["published_as"].endswith(f"/{today}/{target.name}")
     assert third["published_as"].endswith(f"/{today}-2/{target.name}")
@@ -339,8 +340,8 @@ def test_build_compares_final_pdfs_with_one_rubric(isolated_env, monkeypatch, tm
     assert "Backend Engineer at Acme" in summary
     assert "Profile evidence ceiling 90/100 · 2/2 requirements, 0 partial" in summary
     assert "Recommended · corporate" in summary
-    assert "corporate 88/100 98% 2/2 4/6 3/6" in " ".join(summary.split())
-    assert "engineering 24/100 27% 0/2 +1 2/6 0/6" in " ".join(summary.split())
+    assert "corporate 88/100 98% 2/2 4/6 3/6 anthropic/test" in " ".join(summary.split())
+    assert "engineering 24/100 27% 0/2 +1 2/6 0/6 anthropic/test" in " ".join(summary.split())
     assert "AWS infrastructure (engineering)" in summary and "Backend language (engineering)" in summary
     assert "academic" not in summary and "MongoDB" not in summary
     assert "Evidence used compares Match with your profile's ceiling." in summary
@@ -441,7 +442,9 @@ def test_build_role_mode_with_and_without_history_records_synthetic_provenance(
     assert "LATAM hybrid · No saved postings" in err
     assert "CV comparison · Backend Developer at roles (role brief)" in err
     assert history.load() == []  # synthetic runs do not pollute posting history
-    rows = [json.loads(l) for l in (tmp_path / "out/.cvelio-builds.jsonl").read_text().splitlines()]
+    runs = history.list_runs(limit=5)
+    assert len(runs) == 1
+    rows = runs[0]["builds"]
     assert rows[0]["source"] == "synthetic"
     assert rows[0]["published_as"].startswith("roles/")
     assert {row["published_as"].split("/")[-1] for row in rows} == {"ana-torres-backend-developer.pdf"}
@@ -462,8 +465,8 @@ def test_build_role_mode_with_and_without_history_records_synthetic_provenance(
     assert "(job posting)" in captured.err
     assert jobs[-2:] == [posting, posting]
     assert all(line.endswith("/ana-torres-backend-developer.pdf") for line in captured.out.splitlines())
-    rows = [json.loads(l) for l in (tmp_path / "out/.cvelio-builds.jsonl").read_text().splitlines()]
-    assert all(row["source"] == "posting" and "brief_provider" not in row for row in rows[-2:])
+    latest = history.list_runs(limit=1)[0]["builds"]
+    assert all(row["source"] == "posting" and row["brief_provider"] is None for row in latest)
 
 
 @pytest.mark.integration
@@ -486,13 +489,13 @@ def test_build_reports_watermark_added_claims_overflow_and_provenance_error(
     monkeypatch.setattr(render, "build_pdf", lambda resume, template, target, *args: (
         target.write_bytes(b"PDF"), render.Built(2, "", False, 300, "Go")
     )[1])
-    monkeypatch.setattr(history, "record_build", lambda out, prov: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr(history, "record_run", lambda run, builds: (_ for _ in ()).throw(OSError("disk full")))
 
     args = parser().parse_args(["build", "--fill", "1", "--pages", "1", "--out", str(tmp_path / "out")])
     args.run(args)
     captured = capsys.readouterr()
     assert captured.out.strip().endswith("/application/corporate/ana-torres.pdf")
-    assert "Could not record model provenance" in captured.err
+    assert "Could not record build report in SQLite" in captured.err
     assert "Added 1 claim(s) beyond profile: Kafka" in captured.err
     assert "2 pages (target 1)" in captured.err
     assert "Draft watermark applied" in captured.err and "Pass FORCE=1" in captured.err
@@ -515,9 +518,56 @@ def test_show_lists_profile_evidence_history_and_full_dump(isolated_env, tmp_pat
     history.record({"role": "Backend Engineer", "company": "Acme"})
     cmd_show(parser().parse_args(["show", "--profile", str(p), "--full"]))
     out = capsys.readouterr().out
-    assert "github.yaml" in out and "1 saved postings" in out
+    assert "github.yaml" in out and "1 postings, 0 runs, 0 builds" in out
     assert "Combined profile + evidence sent to models" in out
     assert "evidence_from_github" in out
+
+
+@pytest.mark.integration
+def test_cmd_report_lists_filters_and_resolves_pdf_files(isolated_env, tmp_path, capsys):
+    # Empty database message
+    cli.cmd_report(parser().parse_args(["report"]))
+    assert "No saved CV runs yet." in capsys.readouterr().out
+
+    # No match with filters
+    cli.cmd_report(parser().parse_args(["report", "--company", "Stripe"]))
+    assert "No matching CV runs found" in capsys.readouterr().out
+
+    # Record a run and verify list, detail, and --file lookup
+    pdf = tmp_path / "resume.pdf"
+    pdf.write_bytes(b"pdf-data")
+    digest = hashlib.sha256(b"pdf-data").hexdigest()
+    history.record_run(
+        {
+            "company": "roles", "company_dir": "roles", "role": "Applied AI Engineer",
+            "source": "synthetic", "fill": 0.9, "policy": "free", "baseline": 53,
+            "profile_reqs_full": 3, "profile_reqs_partial": 2, "reqs_total": 7, "keywords_total": 20,
+            "recommended_templates": ["engineering"], "bridged_claims": ["FastAPI"],
+            "report_text": "fallback",
+        },
+        [{
+            "sha256": digest, "pdf_path": str(pdf), "published_as": "roles/engineering/resume.pdf",
+            "template": "engineering", "provider": "gemini", "requested_model": "gemini-3.8-flash",
+            "pages": 2, "match_score": 92, "grounded_score": 53, "study_gap": 39,
+            "reqs_complete": 7, "reqs_partial": 0, "keywords_matched": 18, "examples_matched": 12,
+            "bridged_claims": ["FastAPI"], "is_recommended": True,
+        }],
+    )
+
+    cli.cmd_report(parser().parse_args(["report"]))
+    out = capsys.readouterr().out
+    assert "Saved CV runs" in out and "Applied AI Engineer" in out and "gemini/gemini-3.8-flash" in out
+
+    cli.cmd_report(parser().parse_args(["report", "--id", "1"]))
+    detail = capsys.readouterr().out
+    assert "Run #1" in detail and "How to read these scores" in detail and "• FastAPI" in detail
+
+    cli.cmd_report(parser().parse_args(["report", "--file", str(pdf)]))
+    by_file = capsys.readouterr().out
+    assert "← matched file" in by_file and "gemini/gemini-3.8-flash" in by_file
+
+    with pytest.raises(SystemExit, match="No saved build found"):
+        cli.cmd_report(parser().parse_args(["report", "--file", str(tmp_path / "missing.pdf")]))
 
 
 def test_templates_lists_every_template_with_default(capsys):

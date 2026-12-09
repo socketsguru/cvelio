@@ -6,6 +6,7 @@ import os
 import random
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unicodedata
@@ -320,23 +321,11 @@ def cmd_build(args) -> None:
         except (LLMError, OSError, RuntimeError) as error:
             say(f"  {paint('Failed', '1;31')} · {template.name} · {provider.name} ({error})")
             continue
-        completed.append(report.ComparisonResume(template.name, pdf, built.text, result))
-        provenance = {
-            "sha256": digest,
-            "published_as": pdf.relative_to(output).as_posix(),
-            "provider": provider.name,
-            "requested_model": model,
-            "template": template.name,
-            "source": "synthetic" if synthetic else "posting",
-            "language": args.lang,
-            "fill": args.fill,
-        }
-        if synthetic:
-            provenance.update(brief_provider=synth_provider.name, brief_requested_model=synth_model)
-        try:
-            history.record_build(output, provenance)
-        except OSError as error:
-            say(f"  Could not record model provenance for {pdf.name}: {error}")
+        completed.append(report.ComparisonResume(
+            template.name, pdf, built.text, result,
+            provider=provider.name, model=model, pages=built.pages,
+            sha256=digest, published_as=pdf.relative_to(output).as_posix(),
+        ))
         length = f"{built.pages} page{'s' if built.pages != 1 else ''}"
         if built.pages > pages:
             length += paint(f" (target {pages})", "33")
@@ -354,34 +343,122 @@ def cmd_build(args) -> None:
     target = role or "Target role"
     if company:
         target += f" at {company}"
-    summary = report.comparison(completed, shared_job, profile_text, target, fill=args.fill, synthetic=synthetic,
-                                draft=watermark or policy == "free", color=color)
+    draft = watermark or policy == "free"
+    eval_data = report.evaluate(completed, shared_job, profile_text, target, fill=args.fill,
+                                synthetic=synthetic, draft=draft)
+    summary = report.render_evaluation(eval_data, color=color)
+    plain_summary = report.render_evaluation(eval_data, color=False)
+    eval_rows = {row["template"]: row for row in (eval_data or {}).get("rows", [])}
+    build_records = []
+    for item in completed:
+        row = eval_rows.get(item.template) or {}
+        rec = {
+            "sha256": item.sha256,
+            "pdf_path": str(item.path.resolve()),
+            "published_as": item.published_as,
+            "template": item.template,
+            "provider": item.provider,
+            "requested_model": item.model,
+            "pages": item.pages,
+            "source": "synthetic" if synthetic else "posting",
+            "language": args.lang,
+            "fill": args.fill,
+            "match_score": row.get("match"),
+            "grounded_score": row.get("grounded"),
+            "study_gap": row.get("study_gap"),
+            "reqs_complete": row.get("reqs_complete"),
+            "reqs_partial": row.get("reqs_partial"),
+            "keywords_matched": row.get("keywords_matched"),
+            "examples_matched": row.get("examples_matched"),
+            "bridged_claims": row.get("bridged_claims") or [],
+            "is_recommended": row.get("is_recommended", False),
+        }
+        if synthetic:
+            rec.update(brief_provider=synth_provider.name, brief_requested_model=synth_model)
+        build_records.append(rec)
+    run_record = {
+        "company": company,
+        "company_dir": company_dir,
+        "role": role,
+        "market": market_input,
+        "source": "synthetic" if synthetic else "posting",
+        "language": args.lang,
+        "fill": args.fill,
+        "policy": policy,
+        "draft": draft,
+        "baseline": (eval_data or {}).get("baseline", 0),
+        "profile_reqs_full": (eval_data or {}).get("profile_reqs_full", 0),
+        "profile_reqs_partial": (eval_data or {}).get("profile_reqs_partial", 0),
+        "reqs_total": (eval_data or {}).get("reqs_total", 0),
+        "keywords_total": (eval_data or {}).get("keywords_total", 0),
+        "recommended_templates": (eval_data or {}).get("leaders") or [],
+        "available_evidence": (eval_data or {}).get("missed") or {},
+        "profile_gaps": (eval_data or {}).get("gaps") or [],
+        "bridged_claims": (eval_data or {}).get("bridged") or [],
+        "report_text": plain_summary,
+    }
+    try:
+        run_id = history.record_run(run_record, build_records)
+    except (OSError, sqlite3.Error) as error:
+        run_id = None
+        say(f"  Could not record build report in SQLite: {error}")
     if summary:
         say(f"\n{summary}")
+        if run_id is not None:
+            say(paint(f"  Saved as Run #{run_id} · View anytime with: make report ID={run_id}", "2"))
     if sys.stdout.isatty():
         say("\n" + paint("PDFs", "1;36"))
         for item in completed:
             print(item.path, flush=True)
 
 
+def cmd_report(args) -> None:
+    color = sys.stdout.isatty() and not os.getenv("NO_COLOR") and os.getenv("TERM") != "dumb"
+    if args.file:
+        run = history.find_by_file(Path(args.file))
+        if not run:
+            raise SystemExit(f"cvelio: No saved build found for {args.file}")
+        print(report.saved_run_view(run, color=color))
+        return
+    detailed = any((args.id is not None, args.company, args.role))
+    runs = history.list_runs(
+        run_id=args.id,
+        company=args.company or "",
+        role=args.role or "",
+        limit=args.limit or (5 if detailed else 15),
+    )
+    if not runs:
+        print("No matching CV runs found in ~/.config/cvelio/cvelio.db." if detailed
+              else report.runs_summary_table([], color=color))
+        return
+    if detailed:
+        divider = "\n" + ("─" * 72) + "\n"
+        print(divider.join(report.saved_run_view(run, color=color) for run in runs))
+    else:
+        print(report.runs_summary_table(runs, color=color))
+
+
 def cmd_show(args) -> None:
     path = profile_path(args)
     ev_dir = enrich.folder(path)
     cfg = config.path()
-    hist = history.path()
+    db = history.path()
     files = [("config", cfg), ("profile", path)]
     if ev_dir.is_dir():
         files += [(f"evidence/{p.stem}", p) for p in sorted(ev_dir.glob("*.yaml"))]
-    files.append(("history", hist))
+    files.append(("database", db))
     print("Cvelio source files (fed into resume builds):\n")
     for label, file in files:
         if file.is_file():
-            lines = len(file.read_text(encoding="utf-8").splitlines())
             size = file.stat().st_size
-            extra = f", {len(history.load())} saved postings" if label == "history" else ""
-            print(f"  {label:<20} {file}  ({lines} lines, {size} B{extra})")
+            if label == "database":
+                c = history.counts()
+                print(f"  {label:<20} {file}  ({size} B, {c['postings']} postings, {c['runs']} runs, {c['builds']} builds)")
+            else:
+                lines = len(file.read_text(encoding="utf-8").splitlines())
+                print(f"  {label:<20} {file}  ({lines} lines, {size} B)")
         else:
-            note = "none yet (populated as you run make cv)" if label == "history" else "missing"
+            note = "none yet (populated as you run make cv)" if label == "database" else "missing"
             print(f"  {label:<20} {file}  ({note})")
     if args.full:
         _, combined = profile.load(path)
@@ -419,6 +496,11 @@ def cmd_doctor(args) -> None:
                            f"watermark_fill: {config.watermark_fill():g}, "
                            f"keys: {'AWS Parameter Store ' + ssm['prefix'] if ssm.get('prefix') else 'environment / .env'}")
     line(True, "output", str(config.default_output_dir()))
+    db = history.path()
+    c = history.counts()
+    line(db.is_file(), "database",
+         f"{db} ({c['postings']} postings, {c['runs']} runs, {c['builds']} builds)"
+         if db.is_file() else f"{db} (created on first build)", required=False)
     ready = available()
     line(bool(ready), "providers", ", ".join(f"{p.name} ({os.getenv(p.name.upper() + '_MODEL') or p.default_model})" for p in ready)
          or "no API key found. Set one in the environment or .env, or run: make init")
@@ -479,6 +561,15 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--out", default=None,
                    help="output folder (default: ~/Desktop/cvelio on desktop OSes, or $CVELIO_OUT)")
     p.set_defaults(run=cmd_build)
+
+    p = sub.add_parser("report", help="inspect saved CV comparison tables, winners, models, and bridged claims",
+                       description="Query ~/.config/cvelio/cvelio.db to review saved CV runs, scores, models, and interview prep claims.")
+    p.add_argument("--id", type=int, help="show full report for a specific run ID")
+    p.add_argument("-c", "--company", help="filter saved runs by company or folder name (e.g. 'roles', 'Stripe')")
+    p.add_argument("--role", help="filter saved runs by role title")
+    p.add_argument("--file", help="look up a specific generated PDF by SHA-256 hash or path")
+    p.add_argument("--limit", type=int, help="maximum number of runs to show")
+    p.set_defaults(run=cmd_report)
 
     p = sub.add_parser("show", parents=[common], help="show the raw profile and evidence file locations")
     p.add_argument("--full", action="store_true", help="also print the combined profile + evidence text")
