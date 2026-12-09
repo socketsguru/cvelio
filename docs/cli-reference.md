@@ -17,24 +17,24 @@ description: Complete reference of Makefile commands, cvelio subcommands, flags,
 | `make templates` | List available LaTeX templates |
 | `make doctor` | Check Tectonic, profile validity, settings, API keys, and optional tokens |
 | `make test` | Run unit, integration, and E2E tests with line + branch HTML coverage |
-| `make clean` | Delete `output/`, caches, and `.venv` (preserves `~/.config/cvelio/`) |
+| `make clean` | Delete caches, `.venv`, and `web/` + `docs-site/` build artifacts (preserves resumes and `~/.config/cvelio/`) |
 
 ## Build options
 
 | Makefile var | CLI flag | Default | Description |
 | --- | --- | --- | --- |
-| `COMPANY` | `-c`, `--company` | prompted / inferred | Output folder name under `output/` |
+| `COMPANY` | `-c`, `--company` | prompted / inferred (`roles` in `ROLE=` mode) | Target folder name under the output directory |
 | `ROLE` | `--role` | none | Target title for the PDF filename. Without a pasted posting, use it to synthesize a role brief. |
 | `FILE_ROLE` | `--file-role` | `ROLE` or inferred title | Override the role portion of the PDF filename |
 | `MARKET` | `--market` | `Global / Remote` | Region, city, or work mode for `ROLE=` |
 | `TEMPLATE` | `-t`, `--template` | all 3 | `corporate`, `engineering`, or `academic` |
 | `PROVIDER` | `--provider` | shuffled available | `anthropic`, `gemini`, or `openrouter` |
 | `MODEL` | `--model` | provider default | Override model name |
-| `FILL` | `--fill` | `0.8` | Gap policy (`0` strict, `0.25–0.8` adjacent, `>0.8` aspirational draft) |
+| `FILL` | `--fill` | `0.8` | Target match / gap-filling policy (`0` strict, `0.01–0.8` bridge toward target, `>0.8` aspirational draft) |
 | `FORCE=1` | `--force` | off | Omit `DRAFT` watermark when `FILL > watermark_fill` |
 | `LANGUAGE` | `--lang` | `English` | Resume and analysis language |
 | `PAGES` | `--pages` | template default (`2`) | Target page count (`1` or `2`) |
-| `OUT` | `-o`, `--out` | `./output` | Output root directory |
+| `OUT` | `-o`, `--out` | `~/Desktop/cvelio` (fallback `~/cvelio`) | Output root directory |
 | `PROFILE` | `--profile` | `~/.config/cvelio/profile.yaml` | Alternate profile YAML path |
 
 A posting piped to stdin takes precedence over the role brief even when `ROLE` is set. The PDF filename omits the `MARKET` suffix unless you explicitly include it in `FILE_ROLE`.
@@ -48,6 +48,7 @@ A posting piped to stdin takes precedence over the role brief even when `ROLE` i
 | `ANTHROPIC_BASE_URL`, `GEMINI_BASE_URL`, `OPENROUTER_BASE_URL` | Custom API endpoint base URLs |
 | `CVELIO_PROVIDER` | Default provider for single-variant runs |
 | `CVELIO_PROFILE` | Default profile path override |
+| `CVELIO_OUT` | Default output root directory override |
 | `CVELIO_SSM_PREFIX`, `CVELIO_SSM_REGION` | AWS Parameter Store secret lookup overrides |
 | `GITHUB_TOKEN`, `APIFY_TOKEN` | Tokens for `make enrich` |
 | `XDG_CONFIG_HOME` | Base directory for `cvelio/` config, profile, evidence, and history |

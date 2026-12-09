@@ -9,15 +9,15 @@ Cvelio traduce el parámetro `FILL` en tres políticas explícitas:
 
 | Rango `FILL` | Política | Comportamiento |
 | --- | --- | --- |
-| `0` – `0.24` | `strict` | Incluye únicamente hechos presentes de forma directa en tu perfil y evidencia. |
-| `0.25` – `0.8` *(por defecto `0.8`)* | `adjacent` | Destaca experiencia transferible demostrada usando las herramientas reales que utilizaste y los resultados logrados. Las herramientas no respaldadas quedan fuera del CV y se marcan como `partial` en cobertura. |
-| `0.81` – `1` | `free` | Genera un borrador aspiracional que agrega habilidades faltantes en resumen, viñetas y habilidades, registrando cada adición en `added`. |
+| `0` | `strict` | Incluye únicamente hechos presentes de forma directa en tu perfil y evidencia. Cualquier adición declarada se descarta o rechaza. |
+| `0.01` – `0.8` *(por defecto `0.8`)* | `bridge` | Prioriza tu perfil y cubre brechas plausibles de habilidades y herramientas para acercar el CV a `FILL` (p. ej. ~80% de match) y conseguir más entrevistas, registrando cada adición en `added` para prepararla antes de entrevistar. |
+| `0.81` – `1` | `free` | Genera un borrador aspiracional agresivo apuntando a la cobertura `FILL`, registrando cada adición en `added`. |
 
-Bajo **todas** las políticas, empresas, títulos de puesto, fechas, grados académicos, certificaciones y cifras provienen estrictamente de tu perfil.
+Bajo **todas** las políticas, empresas, clientes, títulos de puesto, fechas, grados académicos, certificaciones y cifras provienen estrictamente de tu perfil.
 
 ### Bloqueo de redacción débil
 
-Cvelio rechaza activamente fórmulas débiles como *"Familiar with"*, *"Familiarity with"*, *"Familiaridad con"*, *"Notions de"* o *"Grundkenntnisse in"* en categorías de habilidades, ítems y prosa. Bajo `strict` y `adjacent`, cualquier afirmación que el modelo declare en `added` se elimina de habilidades o se rechaza si aparece en el texto.
+Cvelio rechaza activamente fórmulas débiles como *"Familiar with"*, *"Familiarity with"*, *"Familiaridad con"*, *"Notions de"* o *"Grundkenntnisse in"* en categorías de habilidades, ítems y prosa. Bajo `strict` (`FILL=0`), cualquier afirmación que el modelo declare en `added` se elimina de habilidades o se rechaza si aparece en el texto.
 
 ## Marca de agua Pareto (`FORCE=1`)
 
@@ -33,8 +33,11 @@ pbpaste | make cv FILL=1 FORCE=1
 
 Al terminar cada ejecución, Cvelio extrae el texto real de cada PDF compilado (`pypdf`) y evalúa localmente todas las variantes contra la misma vacante — **sin ninguna llamada adicional a un LLM**:
 
-- **Backed** cuenta términos de la vacante que aparecen en el PDF y en el perfil o sus evidencias. La comparación busca términos completos, ignora mayúsculas, admite plurales y excluye adiciones declaradas.
-- **Examples** cuenta términos respaldados que aparecen en el resumen o en viñetas de experiencia.
+- **Match** mide la alineación determinista del PDF compilado contra la vacante (`0–100`). Con `FILL > 0`, los términos cubiertos en el PDF cuentan para `Match`; con `FILL=0`, solo cuentan términos respaldados literalmente en tu perfil.
+- **vs FILL** compara directamente el `Match` de cada PDF contra tu meta `FILL` (ej. `+4%`, `hit` o `-6%` respecto a `80%`).
+- **Grounded** muestra la parte respaldada literalmente por tu perfil (`profile.yaml` + `evidence/`) para distinguir siempre lo ya demostrado de lo que conviene repasar antes de entrevistas.
+- **Keywords** cuenta términos de la vacante presentes en el PDF (términos completos, sin distinguir mayúsculas, tolerando plurales).
+- **Examples** cuenta términos presentes en el resumen o en viñetas de experiencia.
 - **Reqs** cuenta coincidencias completas (`2 pts`) y parciales (`1 pt`) de requisitos indispensables. `+N` indica cuántas son parciales.
 
 ### Ponderación
@@ -42,11 +45,9 @@ Al terminar cada ejecución, Cvelio extrae el texto real de cada PDF compilado (
 Cuando existen tanto requisitos rastreados como palabras clave de la vacante:
 
 - **70%** requisitos indispensables rastreados
-- **20%** términos respaldados de la vacante
-- **10%** términos respaldados usados en ejemplos (resumen o viñetas)
+- **20%** términos de la vacante presentes en el PDF
+- **10%** términos usados dentro de ejemplos (resumen o viñetas)
 
-Si faltan requisitos o palabras clave, se ajustan los pesos restantes. **Profile evidence ceiling** es el Match máximo que permite la rúbrica si el CV incluye todos los términos respaldados en ejemplos. **Evidence used** divide el Match entre ese máximo. La comparación destaca las plantillas con mayor puntuación e indica qué requisitos tienen evidencia que el CV desaprovechó o necesitan respaldo en el perfil.
-
-`FILL` controla la política de redacción de forma independiente a las dos puntuaciones.
+Si faltan requisitos o palabras clave, se ajustan los pesos restantes. La comparación destaca las plantillas con mayor puntuación, indica si alcanzan la meta `FILL`, muestra evidencia desaprovechada del perfil y lista los términos puenteados a preparar para entrevistas.
 
 > La puntuación mide alineación textual determinista entre PDF, perfil y vacante. No estima probabilidades de filtro ATS ni de entrevista.

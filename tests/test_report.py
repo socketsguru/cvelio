@@ -51,10 +51,10 @@ def test_markdown_renders_free_additions_excluded_claims_and_gaps(raw_result, sa
     assert "## Gaps" in free_md and "- Kubernetes" in free_md
     assert "| Kubernetes | gap | none here |" in free_md
 
-    result["policy"] = "adjacent"
-    adj_md = report.markdown(result, report.check(result, sample_profile_text),
-                             {"template": "t", "provider": "p", "model": "m", "pages": 1, "policy": "adjacent"})
-    assert "## Excluded claims" in adj_md
+    result["policy"] = "strict"
+    strict_md = report.markdown(result, report.check(result, sample_profile_text),
+                                {"template": "t", "provider": "p", "model": "m", "pages": 1, "policy": "strict"})
+    assert "## Excluded claims" in strict_md
 
 
 def test_comparison_handles_empty_ties_and_missing_posting_terms(tmp_path, raw_result, sample_profile_text):
@@ -116,3 +116,46 @@ def test_comparison_keywords_only_excludes_declared_additions_from_backed_terms(
     assert "Recommended · corporate" in summary
     assert "corporate 100/100 100% — 2/2 2/2" in " ".join(summary.split())
     assert "engineering 50/100 50% — 1/2 1/2" in " ".join(summary.split())
+
+
+def test_comparison_with_fill_target_scores_bridged_pdf_and_reports_grounded_baseline(tmp_path, raw_result):
+    bridged = normalize({
+        **raw_result,
+        "analysis": {
+            **raw_result["analysis"],
+            "keywords": ["Go", "Kafka"],
+            "must_have": ["Go", "Kafka"],
+            "requirement_signals": [
+                {"requirement": "Go", "groups": [["Go"]]},
+                {"requirement": "Kafka", "groups": [["Kafka"]]},
+            ],
+        },
+        "resume": {
+            **raw_result["resume"],
+            "sections": [{"heading": "Summary", "paragraphs": ["Built Go and Kafka services."]}],
+        },
+        "added": [{"claim": "Kafka", "basis": "Messaging with SQS"}],
+    })
+    strict_only = normalize({
+        **raw_result,
+        "analysis": bridged["analysis"],
+        "resume": {
+            **raw_result["resume"],
+            "sections": [{"heading": "Summary", "paragraphs": ["Built Go services."]}],
+        },
+    })
+    entries = [
+        report.ComparisonResume("engineering", tmp_path / "eng.pdf", "Go Kafka", bridged),
+        report.ComparisonResume("corporate", tmp_path / "corp.pdf", "Go", strict_only),
+    ]
+    summary = report.comparison(entries, "Go and Kafka", "Built Go.", "Backend", fill=0.8)
+    assert "Profile baseline 50/100 · 1/2 requirements, 0 partial · Target FILL 80%" in summary
+    assert "engineering 100/100 +20% 50/100 2/2 2/2 2/2" in " ".join(summary.split())
+    assert "corporate 50/100 -30% 50/100 1/2 1/2 1/2" in " ".join(summary.split())
+    assert "Recommended · engineering (meets FILL 80% target)" in summary
+    assert "Bridged claims to prep for interviews (recommended)" in summary
+    assert "• Kafka" in summary
+
+    # Single-template below target reports status cleanly
+    single = report.comparison([entries[1]], "Go and Kafka", "Built Go.", "Backend", fill=0.8)
+    assert "Below FILL 80% target (50/100)" in single

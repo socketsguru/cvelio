@@ -28,7 +28,7 @@ help:
 	@printf '  $(YELLOW)BUILD RESUMES$(RESET)\n'
 	@printf '    $(CYAN)%-46s$(RESET) %s\n' 'pbpaste | make cv' 'Tailor all 3 templates from clipboard (prompts for company)'
 	@printf '    $(CYAN)%-46s$(RESET) %s\n' 'make cv' 'Paste job posting interactively and end with EOF'
-	@printf '    $(CYAN)%-46s$(RESET) %s\n' 'pbpaste | make cv COMPANY=Stripe' 'Build into output/stripe/<template>/<name>-<role>.pdf'
+	@printf '    $(CYAN)%-46s$(RESET) %s\n' 'pbpaste | make cv COMPANY=Stripe' 'Build into ~/Desktop/cvelio/stripe/<template>/<name>-<role>.pdf'
 	@printf '    $(CYAN)%-46s$(RESET) %s\n' 'make cv ROLE="Backend Developer"' 'No posting? Synthesize requirements from history + market'
 	@printf '    $(CYAN)%-46s$(RESET) %s\n' 'make cv ROLE="QA Lead" MARKET="LATAM hybrid"' 'Target a generic role with region/work-mode context'
 	@printf '    $(CYAN)%-46s$(RESET) %s\n' 'make cv ROLE="..." PROVIDER=anthropic' 'Target with Anthropic (uses default claude-opus-5-5)'
@@ -46,11 +46,11 @@ help:
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'MODEL=name' 'Optional: override provider default model (rarely needed)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'LANGUAGE=Spanish' 'Output language (default: English)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'PAGES=1|2' 'Target page count (default: template default)'
-	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'OUT=dir' 'Output root folder (default: ./output)'
+	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'OUT=dir' 'Output root folder (default: ~/Desktop/cvelio or $CVELIO_OUT)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'PROFILE=path' 'Alternate profile YAML (default: ~/.config/cvelio/profile.yaml)'
-	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'FILL=0..1' 'Gap policy, independent of the Match score (default: 0.8)'
+	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'FILL=0..1' 'Target match / gap-filling level (default: 0.8)'
 	@printf '    $(DIM)%-22s %s$(RESET)\n' '' '0 = strict (profile facts only)'
-	@printf '    $(DIM)%-22s %s$(RESET)\n' '' '0.8 = highlights demonstrated transferable experience'
+	@printf '    $(DIM)%-22s %s$(RESET)\n' '' '0.8 = bridges plausible skill gaps toward ~80% match (compared in Match)'
 	@printf '    $(DIM)%-22s %s$(RESET)\n' '' '1 = aspirational draft; watermarked above 0.8 (80% Pareto)'
 	@printf '    $(GREEN)%-22s$(RESET) %s\n' 'FORCE=1' 'Omit the DRAFT watermark even when FILL > 0.8 (80%)'
 	@printf '\n'
@@ -58,7 +58,7 @@ help:
 	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make show' 'Print paths to your raw profile & evidence files (FULL=1 dumps all)'
 	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make templates' 'List available resume styles'
 	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make test' 'Run unit, integration, and end-to-end tests with HTML coverage'
-	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make clean' 'Delete output/, caches, and .venv (keeps ~/.config/cvelio)'
+	@printf '    $(CYAN)%-32s$(RESET) %s\n' 'make clean' 'Delete caches, .venv, web/ & docs-site/ build artifacts (keeps resumes & ~/.config/cvelio)'
 	@printf '\n'
 
 init:
@@ -89,8 +89,9 @@ test:
 		exit $$status
 
 clean:
-	@rm -rf output dist build .venv .pytest_cache .ruff_cache htmlcov .coverage .coverage.*
+	@rm -rf dist build .venv .pytest_cache .ruff_cache htmlcov .coverage .coverage.* \
+		web/dist web/.astro web/node_modules docs-site/dist docs-site/.astro docs-site/node_modules
 	@find . -name __pycache__ -type d -prune -exec rm -rf {} +
 	@find . -type f \( -name '*.aux' -o -name '*.log' -o -name '*.out' -o -name '*.fls' -o -name '*.fdb_latexmk' \
 	    -o -name '*.synctex.gz' -o -name '*.xdv' -o -name '*.toc' -o -name '*.fit' -o -name '.DS_Store' \) -delete
-	@echo "Clean. Your profile and settings in ~/.config/cvelio were not touched."
+	@echo "Clean. Your resumes (~/Desktop/cvelio) and settings (~/.config/cvelio) were not touched."

@@ -14,7 +14,7 @@ pbpaste | make cv COMPANY=Stripe TEMPLATE=engineering PROVIDER=anthropic
 
 Without a pipe, `make cv` prompts you to paste the job description and terminate with `EOF` on its own line. If `COMPANY` is omitted, Cvelio prompts on `/dev/tty` (even when stdin is piped) or infers the employer from the posting.
 
-Every real posting analyzed is appended to `~/.config/cvelio/history.jsonl` (outside `output/`, so `make clean` preserves it).
+Every real posting analyzed is appended to `~/.config/cvelio/history.jsonl` (outside the repo, so `make clean` never touches it).
 
 ## From a role title (`ROLE=`)
 
@@ -22,7 +22,7 @@ When you only have a target title and no full job description, use `ROLE=` and o
 
 ```sh
 make cv ROLE="Senior Backend Developer" MARKET="LATAM hybrid"
-make cv ROLE="QA Lead" MARKET="Mexico City onsite" LANGUAGE=Spanish COMPANY=General
+make cv ROLE="QA Lead" MARKET="Mexico City onsite" LANGUAGE=Spanish COMPANY=roles
 ```
 
 In `ROLE=` mode, Cvelio:
@@ -48,8 +48,10 @@ pbpaste | make cv COMPANY=Stripe TEMPLATE=engineering PROVIDER=gemini
 PDFs are published with zero `.tex`, `.aux`, or `.log` clutter at:
 
 ```text
-output/<company>/<template>/<your-name>-<role>.pdf
+~/Desktop/cvelio/<company>/<template>/<your-name>-<role>.pdf
 ```
+
+When no `COMPANY` is given in `ROLE=` mode, resumes are saved under `~/Desktop/cvelio/roles/`. On headless systems without a Desktop directory, Cvelio falls back to `~/cvelio/`. Override anytime with `OUT=`, `$CVELIO_OUT`, or `output_dir` in `~/.config/cvelio/config.yaml`.
 
 - **First build**: written directly in the template folder.
 - **Reused filename**: Cvelio atomically moves the previous PDF into a subfolder named after its file modification date (`YYYY-MM-DD/`) and saves the new PDF under today's date (`YYYY-MM-DD/` or `YYYY-MM-DD-2/`). Both keep the exact same clean filename.
@@ -58,7 +60,7 @@ output/<company>/<template>/<your-name>-<role>.pdf
 
 ## Build provenance log
 
-Each successful PDF appends a metadata record to `output/.cvelio-builds.jsonl` (never embedded inside the shareable PDF) containing:
+Each successful PDF appends a metadata record to `<out>/.cvelio-builds.jsonl` (default `~/Desktop/cvelio/.cvelio-builds.jsonl`, never embedded inside the shareable PDF) containing:
 
 - `generated_at` and `sha256` content hash (match by hash even after renaming the PDF)
 - `published_as`, `template`, `provider`, `requested_model`

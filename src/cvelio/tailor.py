@@ -128,25 +128,29 @@ Writing
 
 
 GAP_POLICIES = {
-    "strict": "GAP POLICY: strict. Add nothing that the profile does not support. \"added\" is an empty list.",
-    "adjacent": (
-        "GAP POLICY: adjacent. Show transferable experience using the tools and practices the "
-        "profile supports. When the profile shows a close equivalent for a missing requirement, "
-        "describe the outcome and the actual tool used. For example, for Jenkins, write "
-        "'Automated deployments with GitHub Actions' when the profile supports that work. "
-        "Keep unsupported products and skills out of the resume. In coverage, mark a required "
-        "product with a close equivalent as partial and cite the actual experience. If the "
-        "posting accepts either tool, the demonstrated one can satisfy the requirement. "
-        "Use an empty added list."
+    "strict": "GAP POLICY: strict (FILL=0). Add nothing that the profile does not support. \"added\" is an empty list.",
+    "bridge": (
+        "GAP POLICY: bridge gaps toward {pct}% match (FILL={fill}). "
+        "1. Prioritize every requirement and keyword backed by PROFILE first. "
+        "2. To bring alignment with the posting's must-haves and keywords up toward roughly {pct}%, "
+        "bridge remaining plausible skill, tool, and methodology gaps that fit this candidate's "
+        "career level and adjacent experience—integrate them naturally into Skills, summary, and "
+        "bullets of roles where they would credibly apply so the CV stands out in screening. "
+        "3. Stop around {pct}% coverage rather than mirroring 100% of the posting; leave out "
+        "niche or implausible requirements that would look fabricated. "
+        "4. Hard rules remain strict: NEVER add or alter an employer, client, job title, date, "
+        "degree, certification, metric, or number. "
+        "5. List EVERY bridged skill or claim not directly supported by PROFILE in \"added\" "
+        "(with a short basis) so the candidate knows exactly what to prepare for interviews."
     ),
     "free": (
-        "GAP POLICY: aspirational draft. The candidate asked to see what a winning profile for "
-        "this job would look like, and will review every addition. You may add skills the "
-        "posting asks for and the profile lacks: list them in Skills and work them into the "
-        "summary and into bullets of roles where they would plausibly have been used. Keep "
-        "additions plausible for this person's actual career. The rule on employers, titles, "
-        "dates, degrees, certifications, metrics and numbers still holds. List every addition "
-        "in \"added\"."
+        "GAP POLICY: aspirational draft targeting {pct}% match (FILL={fill}). "
+        "The candidate asked to see a winning draft aimed at roughly {pct}% posting coverage and "
+        "will review every addition before sending. Add missing skills the posting asks for into "
+        "Skills, summary, and bullets of roles where they would plausibly have been used. Keep "
+        "additions credible for this person's career trajectory. The hard rule on employers, "
+        "clients, titles, dates, degrees, certifications, metrics, and numbers still holds. "
+        "List EVERY addition in \"added\"."
     ),
 }
 VOICES = {
@@ -158,10 +162,15 @@ VOICES = {
 
 
 def gap_policy(fill: float) -> str:
-    """Map the 0 to 1 gap-filling dial onto one of three explicit policies."""
+    """Map the 0 to 1 gap-filling dial onto strict (0), bridge (0..0.8), or free (>0.8)."""
     if not 0 <= fill <= 1:
         raise LLMError("The gap-filling level must be between 0 and 1.")
-    return "strict" if fill < 0.25 else "adjacent" if fill <= 0.8 else "free"
+    return "strict" if fill == 0 else "bridge" if fill <= 0.8 else "free"
+
+
+def gap_instruction(fill: float) -> str:
+    policy = gap_policy(fill)
+    return GAP_POLICIES[policy].format(pct=round(fill * 100), fill=f"{fill:g}")
 
 
 SYNTHESIZE_JOB = """You write a realistic, concise target job specification when a candidate wants a resume
@@ -240,7 +249,7 @@ def tailor(profile_text: str, job: str, template: Template, provider: Provider, 
         "resume is right when the profile has less to say. Never pad.\n"
         f"Language: write every part of the resume, including section headings, in {lang}. "
         "Write the analysis and coverage in the same language.\n"
-        f"{VOICES[voice]} {grammar}\n{SKILLS_WORDING}\n{GAP_POLICIES[policy]}"
+        f"{VOICES[voice]} {grammar}\n{SKILLS_WORDING}\n{gap_instruction(fill)}"
     )
     user = f"<PROFILE>\n{profile_text}\n</PROFILE>\n\n<JOB>\n{job}\n</JOB>\n\n<STYLE>\n{style}\n</STYLE>"
     result = normalize(complete_json(SYSTEM, user, provider, model), anonymous=True)
@@ -256,9 +265,9 @@ WEAK_SKILLS_WORDING = (
 
 
 def enforce_skills_wording(result: dict) -> None:
-    """Drop weak skills lists and reject declared unsupported claims embedded in prose."""
+    """Drop weak skills lists and reject declared unsupported claims under strict mode."""
     resume = result["resume"]
-    claims = [item["claim"] for item in result["added"]] if result.get("policy") != "free" else []
+    claims = [item["claim"] for item in result["added"]] if result.get("policy") == "strict" else []
     disallowed = (*WEAK_SKILLS_WORDING, *claims)
     for section in resume["sections"]:
         groups = []

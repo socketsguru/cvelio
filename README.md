@@ -19,8 +19,8 @@ Cvelio keeps a single YAML source of truth in `~/.config/cvelio/profile.yaml`. F
 
 - **Privacy-first by architecture** — filters known personal identifiers and `private_values` before remote import, enrichment, and drafting. Cvelio restores the contact header locally and keeps technical evidence from private GitHub repositories.
 - **3 Latin Modern LaTeX templates** — `corporate`, `engineering`, and `academic`, with automatic font/margin page fitting and model-assisted trimming when needed.
-- **Honest gap policy (`FILL=0..1`)** — highlights demonstrated transferable skills by default (`0.8`), blocks weak *"Familiar with"* phrasing, and stamps aspirational drafts (`> 0.8`) with a `DRAFT / UNVERIFIED CLAIMS` watermark unless `FORCE=1`.
-- **Deterministic local scoring** — extracts text straight from the compiled PDFs to rank ATS terms, profile-backed terms, and must-have requirements with no extra LLM call.
+- **Target-driven gap policy (`FILL=0..1`)** — bridges plausible skill gaps toward ~80% match by default (`0.8`) while logging bridged claims for interview prep, blocks weak *"Familiar with"* phrasing, and stamps aggressive drafts (`> 0.8`) with a `DRAFT / UNVERIFIED CLAIMS` watermark unless `FORCE=1`.
+- **Deterministic local scoring** — extracts text straight from the compiled PDFs to compare Match directly against your `FILL` target alongside the literal profile-grounded baseline, with no extra LLM call.
 
 ---
 
@@ -57,13 +57,13 @@ make cv ROLE="Senior Backend Engineer" MARKET="LATAM hybrid" LANGUAGE=Spanish
 | --- | --- |
 | `make init` | Set voice, gender, key storage (`.env` / AWS SSM), and build `profile.yaml` |
 | `make enrich` | Refresh GitHub (user + orgs, metadata/READMEs only) and LinkedIn evidence |
-| `pbpaste \| make cv` | Build all 3 LaTeX PDF templates into `output/<company>/<template>/` |
-| `make cv ROLE="..."` | Set the filename title and, without a piped posting, synthesize a role brief |
+| `pbpaste \| make cv` | Build all 3 LaTeX PDF templates into `~/Desktop/cvelio/<company>/<template>/` |
+| `make cv ROLE="..."` | Set the filename title and, without a piped posting, synthesize a role brief into `roles/` |
 | `make show` | Inspect exact paths of profile, evidence, and saved history (`FULL=1` dumps all) |
 | `make templates` | List available LaTeX styles (`corporate`, `engineering`, `academic`) |
-| `make doctor` | Verify Tectonic, profile validity, settings, and configured API keys |
-| `make test` | Run all 143 unit, integration, and E2E tests with HTML branch coverage |
-| `make clean` | Clean `output/`, caches, and `.venv` (never touches `~/.config/cvelio/`) |
+| `make doctor` | Verify Tectonic, profile validity, settings, output folder, and configured API keys |
+| `make test` | Run all 146 unit, integration, and E2E tests with HTML branch coverage |
+| `make clean` | Clean caches, `.venv`, and `web/` + `docs-site/` build artifacts (never touches your resumes or `~/.config/cvelio/`) |
 
 ---
 

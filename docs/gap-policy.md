@@ -9,15 +9,15 @@ Cvelio maps the `FILL` dial onto three explicit policies:
 
 | `FILL` range | Policy | Behavior |
 | --- | --- | --- |
-| `0` – `0.24` | `strict` | Includes only facts directly stated in your profile and evidence. |
-| `0.25` – `0.8` *(default `0.8`)* | `adjacent` | Highlights demonstrated transferable experience using the real tools you used and the outcomes achieved. Unsupported tools are kept out of the resume and marked `partial` in coverage. |
-| `0.81` – `1` | `free` | Generates an aspirational draft adding missing posting skills to summary, bullets, and skills, while logging every single addition in `added`. |
+| `0` | `strict` | Includes only facts directly stated in your profile and evidence. Declared additions are stripped or rejected. |
+| `0.01` – `0.8` *(default `0.8`)* | `bridge` | Prioritizes profile facts first and bridges plausible skill, tool, and methodology gaps to bring the resume toward `FILL` (e.g. ~80% match) so you stand out for interviews, while logging every bridged claim in `added` for interview prep. |
+| `0.81` – `1` | `free` | Generates an aggressive aspirational draft targeting `FILL` coverage, logging every addition in `added`. |
 
-Under **every** policy, employers, job titles, dates, degrees, certifications, and numbers come strictly from your profile.
+Under **every** policy, employers, clients, job titles, dates, degrees, certifications, and numbers come strictly from your profile.
 
 ### Weak wording enforcement
 
-Cvelio actively rejects weak phrasing such as *"Familiar with"*, *"Familiarity with"*, *"Familiaridad con"*, *"Notions de"*, or *"Grundkenntnisse in"* across skill headings, items, and prose. Under `strict` and `adjacent`, any claim the model lists in `added` is stripped from skills or rejected if embedded in prose.
+Cvelio actively rejects weak phrasing such as *"Familiar with"*, *"Familiarity with"*, *"Familiaridad con"*, *"Notions de"*, or *"Grundkenntnisse in"* across skill headings, items, and prose. Under `strict` (`FILL=0`), any claim the model lists in `added` is stripped from skills or rejected if embedded in prose.
 
 ## Pareto watermark (`FORCE=1`)
 
@@ -33,20 +33,21 @@ pbpaste | make cv FILL=1 FORCE=1
 
 At the end of every build, Cvelio extracts the real text from each compiled PDF (`pypdf`) and evaluates all completed variants locally against the same posting — **with no extra LLM call**:
 
-- **Backed** counts posting terms found in both the PDF and the profile or evidence. The comparison matches whole terms, ignores case, tolerates plurals, and excludes declared additions.
-- **Examples** counts backed terms in summary paragraphs or experience bullets.
-- **Reqs** counts complete (`2 pts`) and partial (`1 pt`) must-have matches. `+N` shows the number of partial matches.
+- **Match** measures deterministic alignment of the compiled PDF against the posting (`0–100`). When `FILL > 0`, bridged skills present in the PDF count toward `Match`; when `FILL=0`, only literal profile-backed terms count.
+- **vs FILL** compares each PDF's `Match` directly against your `FILL` target (e.g. `+4%`, `hit`, or `-6%` vs `80%`).
+- **Grounded** shows the literal profile-backed baseline score (`profile.yaml` + `evidence/`) so you always see what is already verified vs. what was bridged for interview prep.
+- **Keywords** counts posting terms found in the PDF (whole-term, case-insensitive, tolerates plurals).
+- **Examples** counts matched terms backed by summary paragraphs or experience bullets.
+- **Reqs** counts complete (`2 pts`) and partial (`1 pt`) must-have matches. `+N` shows partial matches.
 
 ### Scoring weights
 
 When both tracked requirements and posting keywords are present:
 
 - **70%** tracked must-have requirements
-- **20%** backed posting terms
-- **10%** backed terms used inside examples (summary or bullets)
+- **20%** matched posting terms
+- **10%** matched terms used inside examples (summary or bullets)
 
-If either requirements or keywords are absent, the remaining weights are rescaled. **Profile evidence ceiling** is the best Match possible under those text checks if the CV includes every backed term in examples. **Evidence used** divides the Match by that ceiling. The comparison highlights the highest-scoring templates and shows which requirements have unused evidence in the CV or need more evidence in the profile.
-
-`FILL` sets the writing policy independently of both scores.
+If either requirements or keywords are absent, the remaining weights are rescaled. The comparison highlights the highest-scoring templates, checks whether they meet your `FILL` target, lists unused profile evidence, and prints any bridged claims to prepare before interviews.
 
 > Scores measure deterministic text alignment between your PDF, profile, and posting. They do not estimate ATS-pass or interview probabilities.

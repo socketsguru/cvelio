@@ -65,11 +65,13 @@ def _requirement_points(rules: dict, matches) -> dict[str, int]:
 
 
 def comparison(resumes: list[ComparisonResume], posting: str, profile: str, target: str, *,
-               synthetic: bool = False, draft: bool = False, color: bool = False) -> str:
-    """Compare completed PDFs against shared text signals, with no additional model call."""
+               fill: float | None = None, synthetic: bool = False, draft: bool = False, color: bool = False) -> str:
+    """Compare completed PDFs against shared text signals and the FILL target, with no extra model call."""
     if not resumes:
         return ""
 
+    strict = fill is not None and fill == 0
+    target_pct = None if (fill is None or fill == 0) else round(fill * 100)
     analyses = [resume.result["analysis"] for resume in resumes]
     keywords = {}
     for analysis in analyses:
@@ -103,12 +105,14 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
 
     ceiling = alignment(profile_points, profile_terms, profile_terms)
     profile_detail = f" · {profile_full}/{required} requirements, {profile_partial} partial" if required else ""
-    lines += [
-        f"  Profile evidence ceiling {round(ceiling)}/100{profile_detail}",
-        "",
-        styled(f"  {'Template':<14}{'Match':>7}{'Evidence used':>15}{'Reqs':>11}{'Backed':>9}{'Examples':>10}",
-               "1;36", color=color),
-    ]
+    if target_pct is not None:
+        header_line = f"  Profile baseline {round(ceiling)}/100{profile_detail} · Target FILL {target_pct}%"
+        table_header = f"  {'Template':<14}{'Match':>7}{'vs FILL':>10}{'Grounded':>10}{'Reqs':>11}{'Keywords':>10}{'Examples':>10}"
+    else:
+        header_line = f"  Profile evidence ceiling {round(ceiling)}/100{profile_detail}"
+        table_header = f"  {'Template':<14}{'Match':>7}{'Evidence used':>15}{'Reqs':>11}{'Backed':>9}{'Examples':>10}"
+    lines += [header_line, "", styled(table_header, "1;36", color=color)]
+
     scores = []
     for resume in resumes:
         additions = [entry["claim"] for entry in resume.result.get("added", [])]
@@ -117,39 +121,60 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
             return (contains(resume.text, term) and backed_by_profile(term)
                     and not any(contains(claim, term) or contains(term, claim) for claim in additions))
 
+        def in_pdf(term):
+            return contains(resume.text, term)
+
+        match_pred = backed if (strict or target_pct is None) else in_pdf
+        matched_terms = [term for term in keywords.values() if match_pred(term)]
         backed_terms = [term for term in keywords.values() if backed(term)]
         sections = resume.result.get("resume", {}).get("sections", [])
         examples = [paragraph for section in sections for paragraph in section["paragraphs"]]
         examples += [bullet for section in sections for entry in section["entries"] for bullet in entry["bullets"]]
-        example_terms = [term for term in backed_terms if any(contains(line, term) for line in examples)]
-        points = _requirement_points(rules, backed)
-        score = alignment(points, len(backed_terms), len(example_terms))
-        scores.append((score, resume.template, points, len(backed_terms), len(example_terms)))
+        example_terms = [term for term in matched_terms if any(contains(line, term) for line in examples)]
+        backed_examples = [term for term in backed_terms if any(contains(line, term) for line in examples)]
+        points = _requirement_points(rules, match_pred)
+        grounded_points = _requirement_points(rules, backed)
+        score = alignment(points, len(matched_terms), len(example_terms))
+        grounded_score = alignment(grounded_points, len(backed_terms), len(backed_examples))
+        scores.append((score, grounded_score, resume.template, points, grounded_points,
+                       len(matched_terms), len(example_terms), additions))
 
-    scores.sort(key=lambda item: round(item[0]), reverse=True)
+    scores.sort(key=lambda item: (round(item[0]), round(item[1])), reverse=True)
     best = round(scores[0][0])
-    leaders = [name for score, name, *_ in scores if round(score) == best]
-    for score, name, points, backed_count, example_count in scores:
-        used = f"{score / ceiling:.0%}" if ceiling else "—"
+    leaders = [name for score, _, name, *_ in scores if round(score) == best]
+    for score, grounded_score, name, points, _, term_count, example_count, _ in scores:
         complete = sum(value == 2 for value in points.values())
         partial = sum(value == 1 for value in points.values())
         requirements = f"{complete}/{required}" if required else "—"
         if partial:
             requirements += f" +{partial}"
-        backed_label = f"{backed_count}/{total}" if total else "—"
+        term_label = f"{term_count}/{total}" if total else "—"
         example_label = f"{example_count}/{total}" if total else "—"
         match = f"{round(score)}/100"
-        row = f"  {name:<14}{match:>7}{used:>15}{requirements:>11}{backed_label:>9}{example_label:>10}"
+        if target_pct is not None:
+            delta = round(score) - target_pct
+            vs_fill = f"{delta:+d}%" if delta else "hit"
+            grounded = f"{round(grounded_score)}/100"
+            row = f"  {name:<14}{match:>7}{vs_fill:>10}{grounded:>10}{requirements:>11}{term_label:>10}{example_label:>10}"
+        else:
+            used = f"{score / ceiling:.0%}" if ceiling else "—"
+            row = f"  {name:<14}{match:>7}{used:>15}{requirements:>11}{term_label:>9}{example_label:>10}"
         lines.append(styled(row, "1;32", color=color and name in leaders))
 
     if len(scores) > 1:
         label = "Recommended draft" if draft else "Recommended"
         headline = "Tie on the measured criteria." if len(leaders) == len(scores) else f"{label} · {', '.join(leaders)}"
+        if target_pct is not None:
+            status = f"meets FILL {target_pct}% target" if best >= target_pct else f"below FILL {target_pct}% target ({best}/100)"
+            headline += f" ({status})"
         lines += ["", "  " + styled(headline, "1;32", color=color)]
+    elif target_pct is not None:
+        status = f"Meets FILL {target_pct}% target ({best}/100)" if best >= target_pct else f"Below FILL {target_pct}% target ({best}/100)"
+        lines += ["", "  " + styled(status, "1;32" if best >= target_pct else "33", color=color)]
 
     missed = {}
-    for _, name, points, _, _ in scores:
-        for label, value in points.items():
+    for _, _, name, _, grounded_points, _, _, _ in scores:
+        for label, value in grounded_points.items():
             if value < profile_points[label]:
                 missed.setdefault(label, []).append(name)
     if missed:
@@ -161,8 +186,17 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         lines += ["", "  Profile needs more evidence for"]
         lines.extend(f"    • {label}" for label in gaps)
 
-    lines += ["", styled("  Match uses literal evidence. In Reqs, +N partials earn half credit each.\n"
-                          "  Evidence used compares Match with your profile's ceiling.", "2", color=color)]
+    if target_pct is not None:
+        bridged = list(dict.fromkeys(claim for _, _, name, *_, adds in scores if name in leaders for claim in adds))
+        if bridged:
+            lines += ["", "  Bridged claims to prep for interviews (recommended)"]
+            lines.extend(f"    • {claim}" for claim in bridged)
+        lines += ["", styled(
+            f"  Match scores the compiled PDF (70% Reqs, 20% Keywords, 10% Examples). vs FILL compares Match with FILL={target_pct}%.\n"
+            "  Grounded shows the literal profile-backed portion; review bridged claims before interviews.", "2", color=color)]
+    else:
+        lines += ["", styled("  Match uses literal evidence. In Reqs, +N partials earn half credit each.\n"
+                              "  Evidence used compares Match with your profile's ceiling.", "2", color=color)]
     return "\n".join(lines)
 
 
@@ -220,7 +254,7 @@ def markdown(result: dict, checks: dict, meta: dict) -> str:
                   "rewordings; make sure none is a claim you cannot back up.", "",
                   "- " + ", ".join(checks["unverified"])]
     if checks["added"]:
-        if result.get("policy") in ("strict", "adjacent"):
+        if result.get("policy") == "strict":
             lines += ["", "## Excluded claims", "", "The model proposed these claims and the CV omits them.", ""]
         else:
             lines += ["", "## Added beyond your profile", "",

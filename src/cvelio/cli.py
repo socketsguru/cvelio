@@ -248,7 +248,7 @@ def cmd_build(args) -> None:
         job = synthesize_job(privacy.text(role_input), privacy.text(market_input), privacy.text(args.lang),
                              synth_provider, synth_model, privacy.scrub(prior))
         if not company_input:
-            company_input = ask_tty("Target company folder (Enter for 'general')", "general")
+            company_input = ask_tty("Target company folder (Enter for 'roles')", "roles") if sys.stdin.isatty() else "roles"
     else:
         if not job:
             raise SystemExit("The job posting is empty.")
@@ -261,7 +261,11 @@ def cmd_build(args) -> None:
     shared_job = privacy.text(job)
     shared_language = privacy.text(args.lang)
 
-    policy_label = {"strict": "Profile facts only", "adjacent": "Transferable experience", "free": "Aspirational draft"}
+    policy_label = {
+        "strict": "Profile facts only",
+        "bridge": f"Target {round(args.fill * 100)}% match",
+        "free": f"Aspirational draft ({round(args.fill * 100)}%)",
+    }
     source = "Role brief" if synthetic else "Job posting"
     say(paint(f"Building {len(variants)} CV{'s' if len(variants) > 1 else ''}", "1;36")
         + f" · {source} · FILL={args.fill:g} ({policy_label[policy]})")
@@ -283,14 +287,14 @@ def cmd_build(args) -> None:
     if not synthetic:
         history.record(first["analysis"], company=company_input or first["analysis"]["company"], market=market_input)
     company = company_input or first["analysis"]["company"]
-    company_dir = slug(company, fallback="general" if synthetic else "application")
+    company_dir = slug(company, fallback="roles" if synthetic else "application")
     inferred_role = next((result["analysis"]["role"] for result in results
                           if isinstance(result, dict) and result["analysis"]["role"]), "")
     role = role_without_market(role_input or inferred_role, market_input)
     name_slug = slug(identity["name"], fallback="resume")
     role_slug = slug(args.file_role or role, fallback="")
     filename = f"{name_slug}-{role_slug}.pdf" if role_slug else f"{name_slug}.pdf"
-    output = Path(args.out)
+    output = Path(args.out).expanduser() if args.out else config.default_output_dir()
     completed = []
 
     for (template, provider, model), result in zip(variants, results):
@@ -338,7 +342,7 @@ def cmd_build(args) -> None:
             length += paint(f" (target {pages})", "33")
         say(f"  {paint(template.name, '1')} · {length} · {provider.name} ({model})")
         if result["added"]:
-            label = "Added" if policy == "free" else "Excluded"
+            label = "Excluded" if policy == "strict" else "Bridged" if policy == "bridge" else "Added"
             say(f"    {paint(label, '33')} {len(result['added'])} claim(s) beyond profile: "
                 f"{', '.join(a['claim'] for a in result['added'])[:110]}")
         if not sys.stdout.isatty():
@@ -350,7 +354,7 @@ def cmd_build(args) -> None:
     target = role or "Target role"
     if company:
         target += f" at {company}"
-    summary = report.comparison(completed, shared_job, profile_text, target, synthetic=synthetic,
+    summary = report.comparison(completed, shared_job, profile_text, target, fill=args.fill, synthetic=synthetic,
                                 draft=watermark or policy == "free", color=color)
     if summary:
         say(f"\n{summary}")
@@ -414,6 +418,7 @@ def cmd_doctor(args) -> None:
     line(True, "settings", f"voice: {settings.get('voice') or 'implied'}, gender: {settings.get('gender') or 'not set'}, "
                            f"watermark_fill: {config.watermark_fill():g}, "
                            f"keys: {'AWS Parameter Store ' + ssm['prefix'] if ssm.get('prefix') else 'environment / .env'}")
+    line(True, "output", str(config.default_output_dir()))
     ready = available()
     line(bool(ready), "providers", ", ".join(f"{p.name} ({os.getenv(p.name.upper() + '_MODEL') or p.default_model})" for p in ready)
          or "no API key found. Set one in the environment or .env, or run: make init")
@@ -465,12 +470,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--market", help="target market, location, or work mode for --role (e.g. 'LATAM hybrid', 'US Remote')")
     p.add_argument("-t", "--template", choices=list(TEMPLATES), help="build only this style (see: cvelio templates)")
     p.add_argument("--fill", type=fill_level, default=DEFAULT_FILL, metavar="0..1",
-                   help="gap policy: 0 is strict, 0.8 (default) highlights demonstrated transferable experience, "
+                   help="target match / gap-filling level: 0 is strict (profile facts only), "
+                        "0.8 (default) bridges plausible skill gaps toward ~80%% match, "
                         "and above 0.8 drafts an aspirational resume with watermark")
     p.add_argument("--force", action="store_true", help="above watermark_fill: omit the watermark")
     p.add_argument("--lang", default="English", help="language of the resume (default: English)")
     p.add_argument("--pages", type=int, choices=[1, 2], help="target length (default: the template's)")
-    p.add_argument("-o", "--out", default="output", help="output folder (default: ./output)")
+    p.add_argument("-o", "--out", default=None,
+                   help="output folder (default: ~/Desktop/cvelio on desktop OSes, or $CVELIO_OUT)")
     p.set_defaults(run=cmd_build)
 
     p = sub.add_parser("show", parents=[common], help="show the raw profile and evidence file locations")

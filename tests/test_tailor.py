@@ -16,7 +16,7 @@ from cvelio.templates import TEMPLATES
 
 def test_gap_policy_levels():
     assert [gap_policy(x) for x in (0, 0.2, 0.5, 0.8, 0.81, 1)] == [
-        "strict", "strict", "adjacent", "adjacent", "free", "free"
+        "strict", "bridge", "bridge", "bridge", "free", "free"
     ]
     for bad in (-0.01, 1.5):
         with pytest.raises(LLMError):
@@ -100,11 +100,15 @@ def test_format_synthesized_job_handles_minimal_and_empty_sections():
     assert format_synthesized_job({}, "Fallback Role") == "Fallback Role"
 
 
-def test_default_tailoring_and_shortening_keep_only_demonstrated_skills(monkeypatch, raw_result, sample_profile_text):
+def test_default_tailoring_bridges_gaps_and_strict_mode_drops_added(monkeypatch, raw_result, sample_profile_text):
     resume = {**raw_result["resume"], "sections": [*raw_result["resume"]["sections"], {
         "heading": "Technical Skills", "skills": [{"label": "Familiaridad con", "items": ["Kafka"]}],
     }]}
-    responses = iter([{**raw_result, "resume": resume, "added": [{"claim": "Rust", "basis": "Uses Go"}]}, resume])
+    responses = iter([
+        {**raw_result, "resume": resume, "added": [{"claim": "Rust", "basis": "Uses Go"}]},
+        resume,
+        {**raw_result, "resume": resume, "added": [{"claim": "Rust", "basis": "Uses Go"}]},
+    ])
 
     def complete_json(system, user, provider, model):
         assert 'Never use "Familiar with"' in system + user
@@ -112,17 +116,27 @@ def test_default_tailoring_and_shortening_keep_only_demonstrated_skills(monkeypa
 
     monkeypatch.setattr("cvelio.tailor.complete_json", complete_json)
     provider = PROVIDERS["anthropic"]
+    # Default FILL=0.8 uses bridge policy: drops weak wording ("Familiaridad con"), keeps bridged "Rust"
     result = tailor(sample_profile_text, "Backend Engineer", TEMPLATES["corporate"], provider, "test",
                     voice="first", gender="feminine", pages=1)
-    assert result["policy"] == "adjacent"
+    assert result["policy"] == "bridge"
     for revision in (result, shorten(result, 400, provider, "test")):
-        assert revision["resume"]["sections"][-1]["skills"] == [{"label": "Languages", "items": ["Go"]}]
+        assert revision["resume"]["sections"][-1]["skills"] == [{"label": "Languages", "items": ["Go", "Rust"]}]
         assert "Kafka" not in report.resume_text(revision["resume"])
         assert revision["added"] == [{"claim": "Rust", "basis": "Uses Go"}]
         checks = report.check(revision, sample_profile_text)
-        assert "## Excluded claims" in report.markdown(
+        assert "## Added beyond your profile" in report.markdown(
             revision, checks, {"template": "corporate", "provider": "anthropic", "model": "test", "pages": 1}
         )
+
+    # Strict FILL=0 drops declared additions too
+    strict_res = tailor(sample_profile_text, "Backend Engineer", TEMPLATES["corporate"], provider, "test", fill=0)
+    assert strict_res["policy"] == "strict"
+    assert strict_res["resume"]["sections"][-1]["skills"] == [{"label": "Languages", "items": ["Go"]}]
+    checks = report.check(strict_res, sample_profile_text)
+    assert "## Excluded claims" in report.markdown(
+        strict_res, checks, {"template": "corporate", "provider": "anthropic", "model": "test", "pages": 1}
+    )
 
 
 def test_tailoring_rejects_weak_claims_in_prose(monkeypatch, raw_result, sample_profile_text):

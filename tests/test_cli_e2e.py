@@ -99,7 +99,12 @@ def _build(tmp_path, url, *options, posting=POSTING, profile=PROFILE, providers=
                      (provider.key_env, provider.base_env, f"{provider.name.upper()}_MODEL")}
     env = {key: value for key, value in os.environ.items()
            if key not in provider_vars | {"ROLE", "COMPANY", "MARKET"} and not key.startswith("CVELIO_")}
-    env.update(XDG_CONFIG_HOME=str(tmp_path / "config"), NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+    env.update(
+        XDG_CONFIG_HOME=str(tmp_path / "config"),
+        CVELIO_OUT=str(tmp_path / "output"),
+        NO_PROXY="127.0.0.1",
+        no_proxy="127.0.0.1",
+    )
     for name in providers:
         env[PROVIDERS[name].key_env] = "local-test-key"
         env[PROVIDERS[name].base_env] = url

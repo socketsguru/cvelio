@@ -330,7 +330,7 @@ def test_build_compares_final_pdfs_with_one_rubric(isolated_env, monkeypatch, tm
 
     monkeypatch.setattr(cli, "tailor", tailor_posting)
     monkeypatch.setattr(render, "build_pdf", build_pdf)
-    args = parser().parse_args(["build", "--company", "Acme", "--out", str(tmp_path / "out")])
+    args = parser().parse_args(["build", "--company", "Acme", "--out", str(tmp_path / "out"), "--fill", "0"])
     args.run(args)
 
     captured = capsys.readouterr()
@@ -439,10 +439,11 @@ def test_build_role_mode_with_and_without_history_records_synthetic_provenance(
     args.run(args)
     err = capsys.readouterr().err
     assert "LATAM hybrid · No saved postings" in err
-    assert "CV comparison · Backend Developer at general (role brief)" in err
+    assert "CV comparison · Backend Developer at roles (role brief)" in err
     assert history.load() == []  # synthetic runs do not pollute posting history
     rows = [json.loads(l) for l in (tmp_path / "out/.cvelio-builds.jsonl").read_text().splitlines()]
     assert rows[0]["source"] == "synthetic"
+    assert rows[0]["published_as"].startswith("roles/")
     assert {row["published_as"].split("/")[-1] for row in rows} == {"ana-torres-backend-developer.pdf"}
     assert (rows[0]["brief_provider"], rows[0]["brief_requested_model"]) == ("anthropic", "m-corp")
 

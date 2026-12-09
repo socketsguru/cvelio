@@ -16,6 +16,28 @@ def home() -> Path:
     return Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "cvelio"
 
 
+def default_output_dir() -> Path:
+    """Default folder for generated resumes: Desktop/cvelio on desktop OSes, ~/cvelio headless.
+
+    Overridable with $CVELIO_OUT, `output_dir` in config.yaml, or `--out` / `OUT=`.
+    """
+    env_out = (os.getenv("CVELIO_OUT") or "").strip()
+    if env_out:
+        return Path(env_out).expanduser()
+    cfg_out = load().get("output_dir")
+    if isinstance(cfg_out, str) and cfg_out.strip():
+        return Path(cfg_out.strip()).expanduser()
+    xdg_desktop = (os.getenv("XDG_DESKTOP_DIR") or "").strip()
+    if xdg_desktop:
+        desktop = Path(xdg_desktop).expanduser()
+        if desktop.is_dir():
+            return desktop / "cvelio"
+    desktop = Path.home() / "Desktop"
+    if desktop.is_dir():
+        return desktop / "cvelio"
+    return Path.home() / "cvelio"
+
+
 def path() -> Path:
     return home() / "config.yaml"
 

@@ -40,6 +40,36 @@ def test_load_applies_env_defaults_without_overriding_shell(isolated_env, monkey
     monkeypatch.delenv("FROM_CONFIG_VAR", raising=False)
 
 
+def test_default_output_dir_precedence_and_fallbacks(isolated_env, monkeypatch, tmp_path):
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setattr(config.Path, "home", lambda: fake_home)
+
+    # Headless fallback when no Desktop directory exists
+    assert config.default_output_dir() == fake_home / "cvelio"
+
+    # Desktop directory exists -> ~/Desktop/cvelio
+    desktop = fake_home / "Desktop"
+    desktop.mkdir()
+    assert config.default_output_dir() == desktop / "cvelio"
+
+    # XDG_DESKTOP_DIR overrides default Desktop when it exists
+    xdg_desk = tmp_path / "Escritorio"
+    xdg_desk.mkdir()
+    monkeypatch.setenv("XDG_DESKTOP_DIR", str(xdg_desk))
+    assert config.default_output_dir() == xdg_desk / "cvelio"
+
+    # config.yaml `output_dir` overrides Desktop
+    custom_cfg = tmp_path / "from-config"
+    config.save({"output_dir": str(custom_cfg)})
+    assert config.default_output_dir() == custom_cfg
+
+    # CVELIO_OUT overrides everything
+    custom_env = tmp_path / "from-env"
+    monkeypatch.setenv("CVELIO_OUT", str(custom_env))
+    assert config.default_output_dir() == custom_env
+
+
 def test_watermark_fill_defaults_and_reads_config(isolated_env):
     assert config.watermark_fill() == 0.8
     config.save({"watermark_fill": 0.3})

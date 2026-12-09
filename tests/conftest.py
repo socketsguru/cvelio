@@ -64,7 +64,8 @@ def isolated_env(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     env_vars = {
         "ROLE", "MARKET", "COMPANY", "CVELIO_PROFILE", "CVELIO_PROVIDER", "CVELIO_MODEL",
-        "CVELIO_SSM_PREFIX", "CVELIO_SSM_REGION", "GITHUB_TOKEN", "APIFY_TOKEN", "AWS_REGION",
+        "CVELIO_OUT", "CVELIO_SSM_PREFIX", "CVELIO_SSM_REGION", "XDG_DESKTOP_DIR",
+        "GITHUB_TOKEN", "APIFY_TOKEN", "AWS_REGION",
     }
     for provider in PROVIDERS.values():
         env_vars.update((provider.key_env, provider.base_env, f"{provider.name.upper()}_MODEL"))

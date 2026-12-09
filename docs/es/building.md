@@ -14,7 +14,7 @@ pbpaste | make cv COMPANY=Stripe TEMPLATE=engineering PROVIDER=anthropic
 
 Sin pipe, `make cv` te pide pegar la descripción del puesto y cerrar con `EOF` en una línea propia. Si omites `COMPANY`, Cvelio pregunta en `/dev/tty` (incluso cuando stdin viene de un pipe) o deduce la empresa desde la vacante.
 
-Cada vacante real analizada se agrega a `~/.config/cvelio/history.jsonl` (fuera de `output/`, por lo que `make clean` la conserva).
+Cada vacante real analizada se agrega a `~/.config/cvelio/history.jsonl` (fuera del repo, por lo que `make clean` nunca la borra).
 
 ## Desde un título de rol (`ROLE=`)
 
@@ -22,7 +22,7 @@ Cuando solo tienes el nombre del puesto sin una descripción completa, usa `ROLE
 
 ```sh
 make cv ROLE="Senior Backend Developer" MARKET="LATAM hybrid"
-make cv ROLE="QA Lead" MARKET="Mexico City onsite" LANGUAGE=Spanish COMPANY=General
+make cv ROLE="QA Lead" MARKET="Mexico City onsite" LANGUAGE=Spanish COMPANY=roles
 ```
 
 En modo `ROLE=`, Cvelio:
@@ -48,8 +48,10 @@ pbpaste | make cv COMPANY=Stripe TEMPLATE=engineering PROVIDER=gemini
 Los PDFs se guardan limpios (sin archivos `.tex`, `.aux` ni `.log`) en:
 
 ```text
-output/<empresa>/<plantilla>/<tu-nombre>-<rol>.pdf
+~/Desktop/cvelio/<empresa>/<plantilla>/<tu-nombre>-<rol>.pdf
 ```
+
+Cuando no indicas `COMPANY` en modo `ROLE=`, los PDFs se guardan en `~/Desktop/cvelio/roles/`. En servidores sin escritorio, Cvelio usa `~/cvelio/`. Puedes cambiar esta ruta con `OUT=`, `$CVELIO_OUT` o `output_dir` en `~/.config/cvelio/config.yaml`.
 
 - **Primera compilación**: se guarda directamente en la carpeta de la plantilla.
 - **Nombre reutilizado**: Cvelio mueve de forma atómica el PDF anterior a una subcarpeta con su fecha de modificación (`YYYY-MM-DD/`) y guarda el nuevo bajo la fecha local actual (`YYYY-MM-DD/` o `YYYY-MM-DD-2/`). Ambos conservan el mismo nombre de archivo.
@@ -58,7 +60,7 @@ output/<empresa>/<plantilla>/<tu-nombre>-<rol>.pdf
 
 ## Bitácora de procedencia
 
-Cada PDF exitoso registra una línea en `output/.cvelio-builds.jsonl` (fuera del PDF compartible) con:
+Cada PDF exitoso registra una línea en `<out>/.cvelio-builds.jsonl` (por defecto `~/Desktop/cvelio/.cvelio-builds.jsonl`, nunca dentro del PDF compartible) con:
 
 - `generated_at` y hash `sha256` del contenido (permite ubicar el registro incluso tras renombrar el PDF)
 - `published_as`, `template`, `provider`, `requested_model`
