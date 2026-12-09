@@ -36,9 +36,20 @@ At the end of every build, Cvelio extracts the real text from each compiled PDF 
 - **Match** measures deterministic alignment of the compiled PDF against the posting (`0–100`). When `FILL > 0`, bridged skills present in the PDF count toward `Match`; when `FILL=0`, only literal profile-backed terms count.
 - **vs FILL** compares each PDF's `Match` directly against your `FILL` target (e.g. `+4%`, `hit`, or `-6%` vs `80%`).
 - **Grounded** shows the literal profile-backed baseline score (`profile.yaml` + `evidence/`) so you always see what is already verified vs. what was bridged for interview prep.
+- **Study gap** (`Match − Grounded`) shows how many points came from bridged terms that you should review before interviews.
 - **Keywords** counts posting terms found in the PDF (whole-term, case-insensitive, tolerates plurals).
 - **Examples** counts matched terms backed by summary paragraphs or experience bullets.
 - **Reqs** counts complete (`2 pts`) and partial (`1 pt`) must-have matches. `+N` shows partial matches.
+
+### How to read the scores
+
+| Signal | What it means |
+| --- | --- |
+| **`Match ≥ 80`** | Strong alignment — ready to send and win interviews. |
+| **`Baseline`** | Literal starting point from `profile.yaml` + `evidence/` before `FILL` bridging (a lower baseline just reflects strict literal keyword matching, not a weak career). |
+| **`Grounded ≈ Baseline`** | Healthy — the CV surfaced nearly all of your real profile evidence. |
+| **`Study gap` (`Match − Grounded`) > 0** | Review the **Bridged claims to prep for interviews** list before interviewing; add any skill you truly own to `profile.yaml` to raise future baselines. |
+| **`Match < 75`** | Worth adjusting — try another template, increase `FILL`, or add missing real evidence to `profile.yaml`. |
 
 ### Scoring weights
 

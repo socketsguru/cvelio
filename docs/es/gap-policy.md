@@ -36,9 +36,20 @@ Al terminar cada ejecución, Cvelio extrae el texto real de cada PDF compilado (
 - **Match** mide la alineación determinista del PDF compilado contra la vacante (`0–100`). Con `FILL > 0`, los términos cubiertos en el PDF cuentan para `Match`; con `FILL=0`, solo cuentan términos respaldados literalmente en tu perfil.
 - **vs FILL** compara directamente el `Match` de cada PDF contra tu meta `FILL` (ej. `+4%`, `hit` o `-6%` respecto a `80%`).
 - **Grounded** muestra la parte respaldada literalmente por tu perfil (`profile.yaml` + `evidence/`) para distinguir siempre lo ya demostrado de lo que conviene repasar antes de entrevistas.
+- **Study gap** (`Match − Grounded`) indica cuántos puntos vienen de términos puenteados que conviene repasar antes de entrevistas.
 - **Keywords** cuenta términos de la vacante presentes en el PDF (términos completos, sin distinguir mayúsculas, tolerando plurales).
 - **Examples** cuenta términos presentes en el resumen o en viñetas de experiencia.
 - **Reqs** cuenta coincidencias completas (`2 pts`) y parciales (`1 pt`) de requisitos indispensables. `+N` indica cuántas son parciales.
+
+### Cómo interpretar las métricas
+
+| Señal | Qué significa |
+| --- | --- |
+| **`Match ≥ 80`** | **Buena noticia:** listo para enviar y conseguir entrevistas. |
+| **`Baseline`** | Punto de partida literal de tu `profile.yaml` + `evidence/` antes de puentear con `FILL` (un baseline más bajo solo refleja coincidencia textual estricta, no un perfil débil). |
+| **`Grounded ≈ Baseline`** | **Saludable:** el CV aprovechó casi toda tu evidencia real sin desperdiciarla. |
+| **`Study gap` (`Match − Grounded`) > 0** | Repasa la lista **Bridged claims to prep for interviews** antes de entrevistar; si ya dominas alguno de esos skills, agrégalo a `profile.yaml` para subir tu baseline futuro. |
+| **`Match < 75`** | **Conviene ajustar:** prueba otra plantilla, sube un poco `FILL` o agrega evidencia real a `profile.yaml`. |
 
 ### Ponderación
 

@@ -107,7 +107,7 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
     profile_detail = f" · {profile_full}/{required} requirements, {profile_partial} partial" if required else ""
     if target_pct is not None:
         header_line = f"  Profile baseline {round(ceiling)}/100{profile_detail} · Target FILL {target_pct}%"
-        table_header = f"  {'Template':<14}{'Match':>7}{'vs FILL':>10}{'Grounded':>10}{'Reqs':>11}{'Keywords':>10}{'Examples':>10}"
+        table_header = f"  {'Template':<14}{'Match':>7}{'vs FILL':>10}{'Grounded':>10}{'Study gap':>11}{'Reqs':>11}{'Keywords':>10}{'Examples':>10}"
     else:
         header_line = f"  Profile evidence ceiling {round(ceiling)}/100{profile_detail}"
         table_header = f"  {'Template':<14}{'Match':>7}{'Evidence used':>15}{'Reqs':>11}{'Backed':>9}{'Examples':>10}"
@@ -127,6 +127,7 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         match_pred = backed if (strict or target_pct is None) else in_pdf
         matched_terms = [term for term in keywords.values() if match_pred(term)]
         backed_terms = [term for term in keywords.values() if backed(term)]
+        ungrounded_terms = [term for term in matched_terms if not backed(term)]
         sections = resume.result.get("resume", {}).get("sections", [])
         examples = [paragraph for section in sections for paragraph in section["paragraphs"]]
         examples += [bullet for section in sections for entry in section["entries"] for bullet in entry["bullets"]]
@@ -137,12 +138,13 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         score = alignment(points, len(matched_terms), len(example_terms))
         grounded_score = alignment(grounded_points, len(backed_terms), len(backed_examples))
         scores.append((score, grounded_score, resume.template, points, grounded_points,
-                       len(matched_terms), len(example_terms), additions))
+                       len(matched_terms), len(example_terms), additions, ungrounded_terms))
 
     scores.sort(key=lambda item: (round(item[0]), round(item[1])), reverse=True)
     best = round(scores[0][0])
+    best_grounded = round(scores[0][1])
     leaders = [name for score, _, name, *_ in scores if round(score) == best]
-    for score, grounded_score, name, points, _, term_count, example_count, _ in scores:
+    for score, grounded_score, name, points, _, term_count, example_count, _, _ in scores:
         complete = sum(value == 2 for value in points.values())
         partial = sum(value == 1 for value in points.values())
         requirements = f"{complete}/{required}" if required else "—"
@@ -155,7 +157,9 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
             delta = round(score) - target_pct
             vs_fill = f"{delta:+d}%" if delta else "hit"
             grounded = f"{round(grounded_score)}/100"
-            row = f"  {name:<14}{match:>7}{vs_fill:>10}{grounded:>10}{requirements:>11}{term_label:>10}{example_label:>10}"
+            study_gap = round(score) - round(grounded_score)
+            gap_label = f"+{study_gap} pts" if study_gap > 0 else "0"
+            row = f"  {name:<14}{match:>7}{vs_fill:>10}{grounded:>10}{gap_label:>11}{requirements:>11}{term_label:>10}{example_label:>10}"
         else:
             used = f"{score / ceiling:.0%}" if ceiling else "—"
             row = f"  {name:<14}{match:>7}{used:>15}{requirements:>11}{term_label:>9}{example_label:>10}"
@@ -172,8 +176,46 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         status = f"Meets FILL {target_pct}% target ({best}/100)" if best >= target_pct else f"Below FILL {target_pct}% target ({best}/100)"
         lines += ["", "  " + styled(status, "1;32" if best >= target_pct else "33", color=color)]
 
+    # Actionable interpretation guide for every build
+    ceiling_int = round(ceiling)
+    if target_pct is not None:
+        if best < 75:
+            match_note = (f"Match ({best}/100): Below 75 — consider another template, higher FILL, "
+                          "or adding real evidence to profile.yaml.")
+        elif best >= target_pct:
+            match_note = f"Match ({best}/100): What recruiters & ATS see — strong fit, ready to send."
+        else:
+            match_note = (f"Match ({best}/100): Solid fit, slightly below FILL {target_pct}% target — "
+                          "usable as-is or raise FILL.")
+        used_pct = f"{best_grounded / ceiling:.0%}" if ceiling else "—"
+        grounded_note = (f"Grounded ({best_grounded}/100): Literal profile evidence used ({used_pct} of baseline) — "
+                         + ("solid real-evidence coverage." if not ceiling or best_grounded >= ceiling_int - 5
+                            else "some real profile evidence was left out."))
+        study_pts = max(0, best - best_grounded)
+        study_note = (f"Study gap (+{study_pts} pts): Bridged portion (Match − Grounded) — prep the bridged items below before interviews."
+                      if study_pts > 0 else
+                      "Study gap (0 pts): Fully backed by your literal profile — no bridged claims to prep.")
+        lines += [
+            "",
+            "  How to read these scores",
+            f"    • {match_note}",
+            f"    • Baseline ({ceiling_int}/100): Starting point from literal profile.yaml + evidence/ before FILL bridging.",
+            f"    • {grounded_note}",
+            f"    • {study_note}",
+        ]
+    else:
+        match_note = (f"Match ({best}/100): Below 75 in strict mode — try FILL=0.8 or add real evidence to profile.yaml."
+                      if best < 75 else
+                      f"Match ({best}/100): Strong literal match — ready to send.")
+        lines += [
+            "",
+            "  How to read these scores",
+            f"    • {match_note}",
+            f"    • Baseline ({ceiling_int}/100): Max literal match from profile.yaml + evidence/ (FILL=0 strict).",
+        ]
+
     missed = {}
-    for _, _, name, _, grounded_points, _, _, _ in scores:
+    for _, _, name, _, grounded_points, _, _, _, _ in scores:
         for label, value in grounded_points.items():
             if value < profile_points[label]:
                 missed.setdefault(label, []).append(name)
@@ -187,13 +229,18 @@ def comparison(resumes: list[ComparisonResume], posting: str, profile: str, targ
         lines.extend(f"    • {label}" for label in gaps)
 
     if target_pct is not None:
-        bridged = list(dict.fromkeys(claim for _, _, name, *_, adds in scores if name in leaders for claim in adds))
+        declared = [claim for _, _, name, *_, adds, _ in scores if name in leaders for claim in adds]
+        extra_terms = [
+            term for _, _, name, *_, _, ungrounded in scores if name in leaders for term in ungrounded
+            if not any(contains(claim, term) or contains(term, claim) for claim in declared)
+        ]
+        bridged = list(dict.fromkeys([*declared, *extra_terms]))
         if bridged:
             lines += ["", "  Bridged claims to prep for interviews (recommended)"]
             lines.extend(f"    • {claim}" for claim in bridged)
         lines += ["", styled(
             f"  Match scores the compiled PDF (70% Reqs, 20% Keywords, 10% Examples). vs FILL compares Match with FILL={target_pct}%.\n"
-            "  Grounded shows the literal profile-backed portion; review bridged claims before interviews.", "2", color=color)]
+            "  Grounded shows literal profile backing; Study gap = Match − Grounded.", "2", color=color)]
     else:
         lines += ["", styled("  Match uses literal evidence. In Reqs, +N partials earn half credit each.\n"
                               "  Evidence used compares Match with your profile's ceiling.", "2", color=color)]

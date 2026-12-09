@@ -150,12 +150,28 @@ def test_comparison_with_fill_target_scores_bridged_pdf_and_reports_grounded_bas
     ]
     summary = report.comparison(entries, "Go and Kafka", "Built Go.", "Backend", fill=0.8)
     assert "Profile baseline 50/100 · 1/2 requirements, 0 partial · Target FILL 80%" in summary
-    assert "engineering 100/100 +20% 50/100 2/2 2/2 2/2" in " ".join(summary.split())
-    assert "corporate 50/100 -30% 50/100 1/2 1/2 1/2" in " ".join(summary.split())
+    assert "engineering 100/100 +20% 50/100 +50 pts 2/2 2/2 2/2" in " ".join(summary.split())
+    assert "corporate 50/100 -30% 50/100 0 1/2 1/2 1/2" in " ".join(summary.split())
     assert "Recommended · engineering (meets FILL 80% target)" in summary
+    assert "How to read these scores" in summary
+    assert "Match (100/100): What recruiters & ATS see" in summary
+    assert "Baseline (50/100):" in summary
+    assert "Grounded (50/100):" in summary
+    assert "Study gap (+50 pts):" in summary
     assert "Bridged claims to prep for interviews (recommended)" in summary
     assert "• Kafka" in summary
 
-    # Single-template below target reports status cleanly
+    # Single-template below 75 reports actionable adjustment guidance
     single = report.comparison([entries[1]], "Go and Kafka", "Built Go.", "Backend", fill=0.8)
     assert "Below FILL 80% target (50/100)" in single
+    assert "Below 75 — consider another template, higher FILL, or adding real evidence to profile.yaml." in single
+    assert "Study gap (0 pts):" in single
+
+    # Ungrounded posting keywords present in PDF are surfaced even when `added` is empty
+    undeclared = normalize({**bridged, "added": []})
+    unlisted = report.comparison(
+        [report.ComparisonResume("engineering", tmp_path / "eng.pdf", "Go Kafka", undeclared)],
+        "Go and Kafka", "Built Go.", "Backend", fill=0.8,
+    )
+    assert "Bridged claims to prep for interviews (recommended)" in unlisted
+    assert "• Kafka" in unlisted
